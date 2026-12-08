@@ -2,9 +2,11 @@ import { useState } from "react";
 import {
   useGetDashboardSummary,
   useGetTopMedicines,
+  useGetMe,
 } from "@workspace/api-client-react";
 import AddMedicineDialog from "@/components/AddMedicineDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/format";
 import {
   AlertTriangle,
@@ -17,6 +19,8 @@ import {
   ArrowUpRight,
   Plus,
   ShoppingCart,
+  Building2,
+  Crown,
 } from "lucide-react";
 import { Link } from "wouter";
 
@@ -38,7 +42,7 @@ function StatCard({
   sub?: string;
 }) {
   return (
-    <Card className="relative overflow-hidden border-0 shadow-sm bg-card">
+    <Card className="relative overflow-hidden border border-border/60 shadow-sm bg-card transition-all hover:shadow-md hover:border-primary/25">
       <CardContent className="p-5">
         <div className="flex items-start justify-between">
           <div className="space-y-1 min-w-0 flex-1">
@@ -102,6 +106,10 @@ export default function Dashboard() {
   const [showAddMedicine, setShowAddMedicine] = useState(false);
   const { data: summary } = useGetDashboardSummary();
   const { data: topMedicines } = useGetTopMedicines();
+  const { data: user } = useGetMe();
+
+  const isSuperAdmin = Boolean(user && (user as any).isSuperAdmin);
+  const pharmacyName = (user as any)?.pharmacyName || "Your Pharmacy";
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -109,6 +117,39 @@ export default function Dashboard() {
         open={showAddMedicine}
         onClose={() => setShowAddMedicine(false)}
       />
+
+      {/* Welcome Banner */}
+      <div className="rounded-2xl border border-border/70 bg-gradient-to-r from-card via-card to-primary/5 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+            <Building2 className="h-3.5 w-3.5" />
+            <span>{isSuperAdmin ? "SaaS Platform Workspace" : pharmacyName}</span>
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            Welcome back{user?.name ? `, ${user.name}` : ""}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Here is your live pharmacy overview for today.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isSuperAdmin && (
+            <Link href="/admin/pharmacies">
+              <Button variant="outline" size="sm" className="gap-1.5 border-primary/30 text-primary hover:bg-primary/10">
+                <Crown className="h-4 w-4" /> Manage Pharmacies
+              </Button>
+            </Link>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setShowAddMedicine(true)} className="gap-1.5">
+            <Plus className="h-4 w-4" /> Add Medicine
+          </Button>
+          <Link href="/billing">
+            <Button size="sm" className="gap-1.5 shadow-sm">
+              <ShoppingCart className="h-4 w-4" /> New Sale
+            </Button>
+          </Link>
+        </div>
+      </div>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">

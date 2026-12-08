@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Building, Plus, ShieldCheck, AlertTriangle, CheckCircle, Search, Edit3, Image as ImageIcon } from "lucide-react";
+import { Building, Plus, ShieldCheck, AlertTriangle, CheckCircle, Search, Edit3 } from "lucide-react";
+import { LogoUploadField } from "@/components/LogoUploadField";
 
 export function normalizeLogoUrl(url: string | null | undefined): string {
   if (!url) return "";
@@ -180,29 +181,11 @@ export default function Pharmacies() {
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                  <span>Pharmacy Logo URL</span>
-                  <span className="text-[10px] text-muted-foreground font-normal">Direct image link or data URL</span>
-                </label>
-                <Input
-                  placeholder="https://example.com/logo.png"
-                  value={form.logo}
-                  onChange={(e) => setForm({ ...form, logo: e.target.value })}
-                  className="mt-1 font-mono text-xs"
-                />
-                {form.logo && (
-                  <div className="mt-2 flex items-center gap-2 p-2 border border-border rounded-lg bg-muted/40">
-                    <img
-                      src={form.logo}
-                      alt="Logo preview"
-                      className="h-9 w-9 object-contain rounded border border-border bg-white"
-                      onError={(e) => ((e.target as HTMLElement).style.display = "none")}
-                    />
-                    <span className="text-xs text-muted-foreground">Logo Preview</span>
-                  </div>
-                )}
-              </div>
+              <LogoUploadField
+                value={form.logo}
+                onChange={(dataUrl) => setForm({ ...form, logo: dataUrl })}
+                label="Pharmacy Logo Photo"
+              />
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -292,31 +275,11 @@ export default function Pharmacies() {
               />
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                <span>Pharmacy Logo URL</span>
-                <span className="text-[10px] text-muted-foreground font-normal">Direct image link or data URL</span>
-              </label>
-              <Input
-                placeholder="https://example.com/logo.png"
-                value={editForm.logo}
-                onChange={(e) => setEditForm({ ...editForm, logo: e.target.value })}
-                className="mt-1 font-mono text-xs"
-              />
-              {editForm.logo ? (
-                <div className="mt-2 flex items-center gap-2 p-2 border border-border rounded-lg bg-muted/40">
-                  <img
-                    src={editForm.logo}
-                    alt="Logo preview"
-                    className="h-10 w-10 object-contain rounded border border-border bg-white"
-                    onError={(e) => ((e.target as HTMLElement).style.display = "none")}
-                  />
-                  <span className="text-xs text-muted-foreground">Logo Preview</span>
-                </div>
-              ) : (
-                <p className="text-[11px] text-muted-foreground mt-1">No logo set. A building icon will be used as default.</p>
-              )}
-            </div>
+            <LogoUploadField
+              value={editForm.logo}
+              onChange={(dataUrl) => setEditForm({ ...editForm, logo: dataUrl })}
+              label="Pharmacy Logo Photo"
+            />
 
             <div className="grid grid-cols-2 gap-3">
               <div>

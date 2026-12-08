@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useGetMe } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Printer, X } from "lucide-react";
 
@@ -41,6 +42,8 @@ function formatDate(dateStr: string): string {
 
 export default function Invoice({ data, onClose }: InvoiceProps) {
   const printRef = useRef<HTMLDivElement>(null);
+  const { data: user } = useGetMe();
+  const pharmacyName = (user as any)?.pharmacyName || "Pharmacy Store";
 
   const handlePrint = () => {
     const content = printRef.current?.innerHTML;
@@ -51,7 +54,7 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Invoice ${data.billNumber} - Sanjay Medical</title>
+          <title>Invoice ${data.billNumber} - ${pharmacyName}</title>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #111; background: #fff; padding: 24px; }
@@ -118,10 +121,9 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
           <div ref={printRef}>
             {/* Header */}
             <div className="invoice-header text-center border-b-2 border-teal-600 pb-3 mb-4">
-              <div className="pharmacy-name text-2xl font-extrabold text-teal-600 tracking-tight">Sanjay Medical</div>
+              <div className="pharmacy-name text-2xl font-extrabold text-teal-600 tracking-tight">{pharmacyName}</div>
               <div className="pharmacy-sub text-xs text-gray-500 mt-1">
-                Horizon Chowk, Butwal-11, Rupandehi, Nepal<br />
-                Phone: 071-XXXXXX &nbsp;|&nbsp; PAN: XXXXXXXXX
+                Powered by Medi-SaaS Cloud POS
               </div>
             </div>
 
@@ -216,7 +218,7 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
 
             {/* Footer */}
             <div className="text-center pt-3 border-t border-dashed border-gray-300 text-xs text-gray-400">
-              <div>Thank you for your purchase from Sanjay Medical!</div>
+              <div>Thank you for your purchase from {pharmacyName}!</div>
               <div className="mt-0.5">Exchange within 7 days with bill. No exchange on opened medicines.</div>
             </div>
           </div>

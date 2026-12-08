@@ -2,8 +2,26 @@ import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { eq } from "drizzle-orm";
 import { randomBytes, scryptSync } from "crypto";
+import fs from "fs";
+import path from "path";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "./schema";
+
+function resolvePgliteDataDir(): string {
+  if (process.env.PGLITE_DATA_DIR) {
+    return path.resolve(process.env.PGLITE_DATA_DIR);
+  }
+  let dir = process.cwd();
+  while (true) {
+    if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) {
+      return path.join(dir, ".pglite-data");
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(process.cwd(), ".pglite-data");
+}
 
 const { Pool } = pg;
 
@@ -33,12 +51,13 @@ if (process.env.DATABASE_URL) {
       console.error("Failed to auto-init Postgres schema:", err);
     });
 } else {
-  console.log("ℹ️ DATABASE_URL not set — Initializing PGLite (in-memory Postgres DB)...");
+  const dataDir = resolvePgliteDataDir();
+  console.log(`ℹ️ DATABASE_URL not set — Initializing persistent PGLite at ${dataDir}...`);
   Promise.all([
     import("@electric-sql/pglite"),
     import("drizzle-orm/pglite")
   ]).then(([{ PGlite }, { drizzle: drizzlePglite }]) => {
-    const pglite = new PGlite();
+    const pglite = new PGlite(dataDir);
     db = drizzlePglite({ client: pglite, schema });
     initPgliteSchema(pglite)
       .then(() => seedData())
@@ -58,10 +77,18 @@ function hashPassword(password: string): string {
 
 export async function initPgliteSchema(pglite: PGlite) {
   await pglite.exec(`
-    CREATE TYPE pharmacy_status AS ENUM ('ACTIVE', 'SUSPENDED', 'INACTIVE');
-    CREATE TYPE user_status AS ENUM ('ACTIVE', 'SUSPENDED', 'INACTIVE');
-    CREATE TYPE role_enum AS ENUM ('admin', 'cashier', 'inventory_manager');
-    CREATE TYPE subscription_status AS ENUM ('TRIAL', 'ACTIVE', 'EXPIRED', 'SUSPENDED', 'CANCELLED');
+    DO $$ BEGIN
+      CREATE TYPE pharmacy_status AS ENUM ('ACTIVE', 'SUSPENDED', 'INACTIVE');
+    EXCEPTION WHEN duplicate_object THEN null; END $$;
+    DO $$ BEGIN
+      CREATE TYPE user_status AS ENUM ('ACTIVE', 'SUSPENDED', 'INACTIVE');
+    EXCEPTION WHEN duplicate_object THEN null; END $$;
+    DO $$ BEGIN
+      CREATE TYPE role_enum AS ENUM ('admin', 'cashier', 'inventory_manager');
+    EXCEPTION WHEN duplicate_object THEN null; END $$;
+    DO $$ BEGIN
+      CREATE TYPE subscription_status AS ENUM ('TRIAL', 'ACTIVE', 'EXPIRED', 'SUSPENDED', 'CANCELLED');
+    EXCEPTION WHEN duplicate_object THEN null; END $$;
 
     CREATE TABLE IF NOT EXISTS pharmacies (
       id SERIAL PRIMARY KEY,
@@ -489,10 +516,10 @@ async function seedData() {
 
   // 3. Seed Pharmacy #1
   const [pharmacy] = await db.insert(pharmaciesTable).values({
-    name: "Sanjay Medical Pharmacy",
-    address: "Horizon Chowk, Butwal, Nepal",
+    name: "Demo Pharmacy",
+    address: "Main Street, Demo City",
     phone: "+977 9800000000",
-    email: "contact@sanjaymedical.com",
+    email: "contact@medisaas.app",
     status: "ACTIVE"
   }).onConflictDoNothing().returning();
 
@@ -564,7 +591,7 @@ async function seedData() {
       pharmacyId: pharmId,
       username: "admin",
       passwordHash: hashPassword("admin123"),
-      name: "Sanjay Medical Admin",
+      name: "Pharmacy Admin",
       role: "admin",
       roleId: adminRoleId,
       isSuperAdmin: false,
@@ -595,44 +622,47 @@ async function seedData() {
       .where(eq(usersTable.id, cashierUser.id));
   }
 
-  // 7. Seed Demo Category, Supplier, Medicines
-  const [cat] = await db.insert(categoriesTable).values({
-    pharmacyId: pharmId,
-    name: "Painkillers",
-    description: "Analgesics and pain relief medicines"
-  }).onConflictDoNothing().returning();
-
-  const [sup] = await db.insert(suppliersTable).values({
-    pharmacyId: pharmId,
-    name: "Nepal Pharma Distributors",
-    contactPerson: "Ramesh Thapa",
-    phone: "+977-9841234567",
-    email: "supply@nepalpharma.com",
-    address: "Kathmandu, Nepal"
-  }).onConflictDoNothing().returning();
-
-  const today = new Date();
-  const expiry6Months = new Date(today.getTime() + 180 * 86400000).toISOString().split("T")[0];
-
-  await db.insert(medicinesTable).values([
-    {
+  // 7. Seed Demo Category, Supplier, Medicines (only if inventory is empty)
+  const existingMeds = await db.select().from(medicinesTable).limit(1);
+  if (existingMeds.length === 0) {
+    const [cat] = await db.insert(categoriesTable).values({
       pharmacyId: pharmId,
-      name: "Paracetamol 500mg Tablet",
-      genericName: "Paracetamol",
-      brandName: "Cetamol",
-      categoryId: cat?.id ?? 1,
-      batchNumber: "PAR-2026-09",
-      barcode: "8901234567890",
-      expiryDate: expiry6Months,
-      quantity: 150,
-      purchasePrice: "8.00",
-      sellingPrice: "12.50",
-      vatPercent: "13.00",
-      supplierId: sup?.id ?? 1,
-      storageLocation: "Shelf A-1",
-      reorderLevel: 20
-    }
-  ]).onConflictDoNothing();
+      name: "Painkillers",
+      description: "Analgesics and pain relief medicines"
+    }).onConflictDoNothing().returning();
+
+    const [sup] = await db.insert(suppliersTable).values({
+      pharmacyId: pharmId,
+      name: "Nepal Pharma Distributors",
+      contactPerson: "Ramesh Thapa",
+      phone: "+977-9841234567",
+      email: "supply@nepalpharma.com",
+      address: "Kathmandu, Nepal"
+    }).onConflictDoNothing().returning();
+
+    const today = new Date();
+    const expiry6Months = new Date(today.getTime() + 180 * 86400000).toISOString().split("T")[0];
+
+    await db.insert(medicinesTable).values([
+      {
+        pharmacyId: pharmId,
+        name: "Paracetamol 500mg Tablet",
+        genericName: "Paracetamol",
+        brandName: "Cetamol",
+        categoryId: cat?.id ?? 1,
+        batchNumber: "PAR-2026-09",
+        barcode: "8901234567890",
+        expiryDate: expiry6Months,
+        quantity: 150,
+        purchasePrice: "8.00",
+        sellingPrice: "12.50",
+        vatPercent: "13.00",
+        supplierId: sup?.id ?? 1,
+        storageLocation: "Shelf A-1",
+        reorderLevel: 20
+      }
+    ]).onConflictDoNothing();
+  }
 
   console.log("✓ Seeded PGLite demo users, roles, plans, and inventory");
 }

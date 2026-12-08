@@ -244,10 +244,11 @@ router.post("/users", requireAuth, subscriptionCheckMiddleware, requirePermissio
     return;
   }
 
+  const normalizedUsername = String(username).trim().toLowerCase();
   const activePharmacyId = pharmacyId ?? (req.body.pharmacyId || 1);
 
   // Check username uniqueness
-  const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.username, username));
+  const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.username, normalizedUsername));
   if (existingUser) {
     res.status(400).json({ error: "Username already taken" });
     return;
@@ -255,9 +256,9 @@ router.post("/users", requireAuth, subscriptionCheckMiddleware, requirePermissio
 
   const [newUser] = await db.insert(usersTable).values({
     pharmacyId: activePharmacyId,
-    username,
+    username: normalizedUsername,
     passwordHash: hashPassword(password),
-    name,
+    name: String(name).trim(),
     role: "cashier",
     roleId: roleId ? parseInt(roleId) : null,
     isSuperAdmin: false,
@@ -273,6 +274,99 @@ router.post("/users", requireAuth, subscriptionCheckMiddleware, requirePermissio
     status: newUser.status,
     createdAt: newUser.createdAt.toISOString(),
   });
+});
+
+// PATCH /api/users/:id - Update staff user (name, username, roleId, status, optional password)
+router.patch("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("staff.update"), async (req: any, res): Promise<void> => {
+  const userId = parseInt(req.params.id);
+  const pharmacyId = req.user.pharmacyId;
+
+  const conditions = [eq(usersTable.id, userId)];
+  if (!req.user.isSuperAdmin && pharmacyId) {
+    conditions.push(eq(usersTable.pharmacyId, pharmacyId));
+  }
+
+  const [existing] = await db.select().from(usersTable).where(and(...conditions));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  const { name, username, roleId, status, password } = req.body;
+  const updates: Record<string, any> = {};
+
+  if (name !== undefined && String(name).trim()) {
+    updates.name = String(name).trim();
+  }
+  if (username !== undefined && String(username).trim()) {
+    const normalizedUsername = String(username).trim().toLowerCase();
+    if (normalizedUsername !== existing.username) {
+      const [conflict] = await db.select().from(usersTable).where(eq(usersTable.username, normalizedUsername));
+      if (conflict) {
+        res.status(400).json({ error: "Username is already in use" });
+        return;
+      }
+      updates.username = normalizedUsername;
+    }
+  }
+  if (roleId !== undefined) {
+    updates.roleId = roleId ? parseInt(roleId) : null;
+  }
+  if (status !== undefined && ["ACTIVE", "SUSPENDED", "INACTIVE"].includes(status)) {
+    updates.status = status;
+  }
+  if (password !== undefined && String(password).trim().length > 0) {
+    if (String(password).trim().length < 6) {
+      res.status(400).json({ error: "Password must be at least 6 characters" });
+      return;
+    }
+    updates.passwordHash = hashPassword(String(password).trim());
+  }
+
+  if (Object.keys(updates).length === 0) {
+    res.status(400).json({ error: "No valid fields provided to update" });
+    return;
+  }
+
+  const [updated] = await db.update(usersTable)
+    .set(updates)
+    .where(and(...conditions))
+    .returning();
+
+  res.json({
+    id: updated.id,
+    pharmacyId: updated.pharmacyId,
+    username: updated.username,
+    name: updated.name,
+    role: updated.role,
+    roleId: updated.roleId,
+    status: updated.status,
+    createdAt: updated.createdAt.toISOString(),
+  });
+});
+
+// DELETE /api/users/:id - Delete staff user
+router.delete("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("staff.update"), async (req: any, res): Promise<void> => {
+  const userId = parseInt(req.params.id);
+  if (userId === req.user.id) {
+    res.status(400).json({ error: "You cannot delete your own account" });
+    return;
+  }
+
+  const pharmacyId = req.user.pharmacyId;
+  const conditions = [eq(usersTable.id, userId)];
+  if (!req.user.isSuperAdmin && pharmacyId) {
+    conditions.push(eq(usersTable.pharmacyId, pharmacyId));
+  }
+
+  const [existing] = await db.select().from(usersTable).where(and(...conditions));
+  if (!existing) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  await db.delete(usersTable).where(and(...conditions));
+  res.sendStatus(204);
 });
 
 export default router;

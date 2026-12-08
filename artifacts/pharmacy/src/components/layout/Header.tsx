@@ -9,11 +9,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LogOut, Menu, ChevronDown } from "lucide-react";
+import { LogOut, Menu, ChevronDown, PanelLeftOpen, PanelLeftClose } from "lucide-react";
 import { useLocation } from "wouter";
 
 const PAGE_NAMES: Record<string, string> = {
   "/dashboard": "Dashboard",
+  "/app": "Dashboard",
   "/billing": "Billing / POS",
   "/inventory": "Medicines",
   "/expiry": "Expiry Alerts",
@@ -22,19 +23,28 @@ const PAGE_NAMES: Record<string, string> = {
   "/suppliers": "Suppliers",
   "/customers": "Customers",
   "/analytics": "Analytics",
+  "/settings/pharmacy": "Pharmacy Settings",
+  "/settings/staff": "Staff & Users",
+  "/settings/roles": "Roles & Permissions",
+  "/admin/dashboard": "Platform Overview",
+  "/admin/pharmacies": "Pharmacies",
+  "/admin/plans": "Subscription Plans",
+  "/admin/subscriptions": "Subscriptions",
 };
 
 interface HeaderProps {
   onMenuClick: () => void;
+  sidebarHidden?: boolean;
+  onToggleSidebar?: () => void;
 }
 
-export function Header({ onMenuClick }: HeaderProps) {
+export function Header({ onMenuClick, sidebarHidden = false, onToggleSidebar }: HeaderProps) {
   const { data: user } = useGetMe();
   const { logout } = useAuth();
   const logoutMutation = useLogout();
   const [location] = useLocation();
 
-  const pageName = PAGE_NAMES[location] ?? "Sanjay Medical";
+  const pageName = PAGE_NAMES[location] ?? (user as any)?.pharmacyName ?? "Medi-SaaS";
 
   const today = new Date().toLocaleDateString("en-NP", {
     weekday: "short",
@@ -65,6 +75,21 @@ export function Header({ onMenuClick }: HeaderProps) {
         >
           <Menu className="h-5 w-5" />
         </button>
+        {/* Sidebar hide/show toggle — desktop */}
+        {onToggleSidebar && (
+          <button
+            className="hidden lg:inline-flex items-center justify-center rounded-lg p-2 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            onClick={onToggleSidebar}
+            title={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+            aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+          >
+            {sidebarHidden ? (
+              <PanelLeftOpen className="h-5 w-5 text-primary" />
+            ) : (
+              <PanelLeftClose className="h-5 w-5" />
+            )}
+          </button>
+        )}
         <div className="hidden lg:block">
           <h2 className="text-base font-semibold text-foreground leading-none">{pageName}</h2>
           <p className="text-xs text-muted-foreground mt-0.5">{today}</p>

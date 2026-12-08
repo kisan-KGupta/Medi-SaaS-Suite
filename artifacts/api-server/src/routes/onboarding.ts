@@ -31,8 +31,10 @@ router.post("/public/register-pharmacy", async (req, res): Promise<void> => {
     return;
   }
 
+  const normalizedUsername = String(email).trim().toLowerCase();
+
   // Check if username / email already exists
-  const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.username, email));
+  const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.username, normalizedUsername));
   if (existingUser) {
     res.status(400).json({ error: "An account with this email address already exists. Please log in." });
     return;
@@ -41,10 +43,10 @@ router.post("/public/register-pharmacy", async (req, res): Promise<void> => {
   try {
     // 1. Create Pharmacy Tenant
     const [pharmacy] = await db.insert(pharmaciesTable).values({
-      name: pharmacyName,
+      name: pharmacyName.trim(),
       address: address || null,
       phone: phone || null,
-      email: email,
+      email: normalizedUsername,
       status: "ACTIVE",
     }).returning();
 
@@ -85,9 +87,9 @@ router.post("/public/register-pharmacy", async (req, res): Promise<void> => {
     // 3. Create Admin User
     const [adminUser] = await db.insert(usersTable).values({
       pharmacyId: pharmacy.id,
-      username: email,
+      username: normalizedUsername,
       passwordHash: hashPassword(password),
-      name: adminName,
+      name: adminName.trim(),
       role: "admin",
       roleId: adminRole.id,
       isSuperAdmin: false,

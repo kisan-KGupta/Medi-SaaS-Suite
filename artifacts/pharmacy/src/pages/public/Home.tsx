@@ -1,65 +1,98 @@
+import { useState } from "react";
 import { PublicNavbar } from "@/components/public/PublicNavbar";
 import { PublicFooter } from "@/components/public/PublicFooter";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { XRayLensHero } from "@/components/ui/xraylenshero";
+import { useAuth } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
 import {
   Zap,
   ShieldCheck,
   Package,
   Users,
-  BarChart3,
   CheckCircle,
   ArrowRight,
-  Stethoscope,
   Clock,
   Key,
-  Layers,
-  Sparkles
+  Building2,
+  UserPlus,
+  Lock
 } from "lucide-react";
 
 export default function Home() {
+  const [, setLocation] = useLocation();
+  const { login } = useAuth();
+  const { toast } = useToast();
+  const [creating, setCreating] = useState(false);
+  const [accountForm, setAccountForm] = useState({
+    pharmacyName: "",
+    adminName: "",
+    email: "",
+    phone: "",
+    address: "",
+    password: "",
+  });
+
+  const handleQuickCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accountForm.pharmacyName.trim() || !accountForm.adminName.trim() || !accountForm.email.trim() || !accountForm.password.trim()) {
+      toast({ variant: "destructive", title: "Missing fields", description: "Please fill in pharmacy name, owner name, email, and password." });
+      return;
+    }
+    if (accountForm.password.length < 6) {
+      toast({ variant: "destructive", title: "Weak password", description: "Password must be at least 6 characters." });
+      return;
+    }
+    setCreating(true);
+    try {
+      const res = await fetch("/api/public/register-pharmacy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...accountForm, planId: "professional" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Could not create pharmacy account");
+      }
+      if (data.token) {
+        login(data.token);
+      }
+      toast({ title: "Pharmacy Account Created!", description: `Welcome to ${accountForm.pharmacyName}. Redirecting to your dashboard...` });
+      setLocation("/dashboard");
+    } catch (err: any) {
+      toast({ variant: "destructive", title: "Registration Failed", description: err.message || "Unexpected error" });
+    } finally {
+      setCreating(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-background selection:bg-primary/20">
       <PublicNavbar />
 
-      {/* Hero Section */}
-      <section className="relative overflow-hidden pt-16 pb-20 lg:pt-24 lg:pb-32 bg-gradient-to-b from-primary/5 via-background to-background">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <div className="text-center max-w-3xl mx-auto space-y-6">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-semibold text-primary">
-              <Sparkles className="h-3.5 w-3.5" /> Next-Gen Cloud Pharmacy SaaS
-            </div>
+      {/* X-Ray Lens Hero Section */}
+      <XRayLensHero
+        eyebrow="Next-Gen Cloud Pharmacy SaaS"
+        title="Modern pharmacy, simplified."
+        hiddenTitle="Zero expiry, instant billing."
+        description="Empower your pharmacy with lightning-fast keyboard-first POS billing, automatic batch expiry alerts, granular staff permissions, and real-time cloud analytics."
+        primaryCta={{ label: "Create Pharmacy Account", href: "#create-account" }}
+        secondaryCta={{ label: "View Pricing Plans", href: "/pricing" }}
+        className="min-h-[82svh] pt-16 pb-14"
+      >
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-xs font-medium text-muted-foreground">
+          <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> No credit card required</span>
+          <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> Setup in under 2 minutes</span>
+          <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> Isolated tenant security</span>
+        </div>
+      </XRayLensHero>
 
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.15]">
-              Modern Pharmacy Management, <span className="bg-gradient-to-r from-primary to-emerald-500 bg-clip-text text-transparent">Simplified.</span>
-            </h1>
-
-            <p className="text-lg sm:text-xl text-muted-foreground leading-relaxed">
-              Empower your pharmacy with lightning-fast keyboard-first POS billing, automatic inventory batch expiry alerts, granular staff permissions, and real-time cloud analytics.
-            </p>
-
-            <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
-              <Link href="/register">
-                <Button size="lg" className="w-full sm:w-auto h-12 px-8 text-base font-semibold gap-2 shadow-lg shadow-primary/25">
-                  Start 14-Day Free Trial <ArrowRight className="h-5 w-5" />
-                </Button>
-              </Link>
-              <Link href="/pricing">
-                <Button size="lg" variant="outline" className="w-full sm:w-auto h-12 px-8 text-base font-medium">
-                  View Pricing Plans
-                </Button>
-              </Link>
-            </div>
-
-            <div className="pt-6 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-xs font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> No credit card required</span>
-              <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> Setup in under 2 minutes</span>
-              <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> Isolated tenant security</span>
-            </div>
-          </div>
-
-          {/* 3D Dynamic Interactive Showcase of Live Dashboard Image */}
-          <div className="mt-14 max-w-5xl mx-auto group perspective-1000">
+      {/* 3D Dynamic Interactive Showcase of Live Dashboard Image */}
+      <section className="pb-20 pt-2 bg-background">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="max-w-5xl mx-auto group perspective-1000">
             <div className="relative rounded-2xl border border-primary/20 bg-card/80 p-3 sm:p-5 shadow-2xl shadow-primary/10 backdrop-blur-xl transition-all duration-700 ease-out transform-gpu group-hover:[transform:rotateX(3deg)_rotateY(-3deg)_scale(1.02)] group-hover:shadow-primary/25 group-hover:border-primary/40">
               
               {/* Top Browser Bar */}
@@ -70,7 +103,7 @@ export default function Home() {
                   <div className="w-3 h-3 rounded-full bg-emerald-500/90 shadow-sm" />
                   <span className="ml-2 font-semibold text-foreground flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Sanjay Medical Pharmacy — Real-Time Cloud Workspace
+                    Medi-SaaS — Real-Time Cloud Pharmacy Workspace
                   </span>
                 </div>
                 <div className="hidden sm:flex items-center gap-3">
@@ -84,7 +117,7 @@ export default function Home() {
               <div className="relative rounded-xl overflow-hidden border border-border/60 bg-slate-950 mt-2 shadow-inner group/img">
                 <img
                   src="/dashboard-preview.png"
-                  alt="Sanjay Medical Pharmacy Dashboard Preview"
+                  alt="Medi-SaaS Pharmacy Dashboard Preview"
                   className="w-full h-auto object-cover rounded-xl transition-all duration-700 ease-out group-hover/img:scale-[1.01]"
                 />
                 
@@ -213,6 +246,125 @@ export default function Home() {
               <p className="text-sm text-muted-foreground">
                 Add your medicine stock, scan barcodes, and generate sales invoices effortlessly.
               </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Create Pharmacy Account Section */}
+      <section id="create-account" className="py-16 sm:py-24 bg-gradient-to-b from-background via-primary/5 to-background border-t border-border/60">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-5 space-y-5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-xs font-semibold text-primary">
+                <UserPlus className="h-3.5 w-3.5" /> Instant Pharmacy Onboarding
+              </div>
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground leading-tight">
+                Create an Account for Your Pharmacy Dashboard
+              </h2>
+              <p className="text-muted-foreground text-base leading-relaxed">
+                Want a dedicated dashboard for your pharmacy? Register your store and admin login here in seconds and get immediate access to POS billing, inventory, and expiry tracking.
+              </p>
+              <ul className="space-y-3 text-sm text-foreground/85 pt-2">
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle className="h-4 w-4 text-emerald-500 shrink-0" />
+                  Isolated workspace for your pharmacy data &amp; staff
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle className="h-4 w-4 text-emerald-500 shrink-0" />
+                  14-day free trial with full Professional features
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle className="h-4 w-4 text-emerald-500 shrink-0" />
+                  Instant access — sign in directly to your dashboard
+                </li>
+              </ul>
+              <div className="pt-2">
+                <Link href="/register" className="text-sm font-semibold text-primary hover:underline inline-flex items-center gap-1">
+                  Prefer the step-by-step plan wizard? Open full registration <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7">
+              <form onSubmit={handleQuickCreate} className="rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-xl shadow-primary/5 space-y-5">
+                <div className="flex items-center justify-between border-b border-border pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                      <Building2 className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-foreground">New Pharmacy Registration</h3>
+                      <p className="text-xs text-muted-foreground">Creates your pharmacy workspace and admin account</p>
+                    </div>
+                  </div>
+                  <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600">
+                    <Lock className="h-3 w-3" /> Secure
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground">Pharmacy Name *</label>
+                    <Input
+                      required
+                      placeholder="e.g. Solution Pharmacy"
+                      value={accountForm.pharmacyName}
+                      onChange={(e) => setAccountForm((p) => ({ ...p, pharmacyName: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground">Owner / Admin Name *</label>
+                    <Input
+                      required
+                      placeholder="e.g. Dr. Aarav Sharma"
+                      value={accountForm.adminName}
+                      onChange={(e) => setAccountForm((p) => ({ ...p, adminName: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground">Login Email / Username *</label>
+                    <Input
+                      required
+                      type="email"
+                      placeholder="owner@pharmacy.com"
+                      value={accountForm.email}
+                      onChange={(e) => setAccountForm((p) => ({ ...p, email: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground">Phone Number</label>
+                    <Input
+                      placeholder="+977 9800000000"
+                      value={accountForm.phone}
+                      onChange={(e) => setAccountForm((p) => ({ ...p, phone: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground">Address</label>
+                    <Input
+                      placeholder="City, Street Address"
+                      value={accountForm.address}
+                      onChange={(e) => setAccountForm((p) => ({ ...p, address: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground">Password (min 6 chars) *</label>
+                    <Input
+                      required
+                      type="password"
+                      placeholder="Create a strong password"
+                      value={accountForm.password}
+                      onChange={(e) => setAccountForm((p) => ({ ...p, password: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                <Button type="submit" size="lg" className="w-full h-11 font-semibold gap-2 shadow-md shadow-primary/20" disabled={creating}>
+                  {creating ? "Creating Your Pharmacy..." : "Create Pharmacy & Open Dashboard"}
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </form>
             </div>
           </div>
         </div>

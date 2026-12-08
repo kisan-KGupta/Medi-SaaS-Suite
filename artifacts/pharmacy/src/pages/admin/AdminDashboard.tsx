@@ -29,23 +29,23 @@ export default function AdminDashboard() {
   });
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-4">
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <div className="rounded-2xl border border-border/70 bg-gradient-to-r from-card via-card to-primary/5 p-6 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/10 text-rose-600 text-xs font-bold border border-rose-500/20 mb-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-bold border border-primary/20 mb-2">
             <ShieldCheck className="h-3.5 w-3.5" /> PLATFORM SUPER ADMIN
           </div>
-          <h1 className="text-3xl font-extrabold text-foreground tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-tight">
             SaaS Platform Overview
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Monitor registered pharmacies, active subscriptions, and platform health.
+            Monitor registered pharmacies, create pharmacy accounts, and manage subscriptions.
           </p>
         </div>
 
         <Link href="/admin/pharmacies">
-          <Button className="font-bold gap-2">
-            <Plus className="h-4 w-4" /> Onboard New Pharmacy
+          <Button className="font-semibold gap-2 shadow-sm">
+            <Plus className="h-4 w-4" /> Create Pharmacy Account
           </Button>
         </Link>
       </div>

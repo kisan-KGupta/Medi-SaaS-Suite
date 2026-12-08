@@ -1,21 +1,22 @@
 import { useState, useEffect } from "react";
-import { useAuth } from "@/lib/auth";
-import { useGetMe, customFetch } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useGetMe, getGetMeQueryKey, customFetch } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { Building, Save, ShieldCheck, Image as ImageIcon } from "lucide-react";
-import { normalizeLogoUrl } from "../admin/Pharmacies";
+import { Building, Save, ShieldCheck } from "lucide-react";
+import { LogoUploadField } from "@/components/LogoUploadField";
 
 export default function PharmacySettings() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { data: user } = useGetMe();
 
-  const [name, setName] = useState((user as any)?.pharmacyName || "Sanjay Medical Pharmacy");
+  const [name, setName] = useState((user as any)?.pharmacyName || "My Pharmacy");
   const [logo, setLogo] = useState("");
-  const [address, setAddress] = useState("Horizon Chowk, Butwal, Nepal");
-  const [phone, setPhone] = useState("+977 9800000000");
-  const [email, setEmail] = useState("contact@sanjaymedical.com");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -38,12 +39,11 @@ export default function PharmacySettings() {
     e.preventDefault();
     setSaving(true);
     try {
-      const normalizedLogo = normalizeLogoUrl(logo);
       await customFetch("/api/pharmacy/settings", {
         method: "PATCH",
-        body: JSON.stringify({ name, logo: normalizedLogo, address, phone, email }),
+        body: JSON.stringify({ name, logo, address, phone, email }),
       });
-      setLogo(normalizedLogo);
+      await queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() });
       toast({
         title: "Settings Saved",
         description: "Pharmacy store profile and logo updated successfully.",
@@ -87,36 +87,11 @@ export default function PharmacySettings() {
             />
           </div>
 
-          <div>
-            <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-              <span>Pharmacy Logo URL</span>
-              <span className="text-[10px] text-muted-foreground font-normal">Direct image URL or Base64 data</span>
-            </label>
-            <Input
-              placeholder="https://example.com/logo.png"
-              value={logo}
-              onChange={(e) => setLogo(e.target.value)}
-              className="mt-1 font-mono text-xs"
-            />
-            {logo ? (
-              <div className="mt-2 flex items-center gap-3 p-3 border border-border rounded-lg bg-muted/40">
-                <img
-                  src={logo}
-                  alt="Store Logo Preview"
-                  className="h-12 w-12 object-contain rounded-lg border border-border bg-white p-1 shadow-xs"
-                  onError={(e) => ((e.target as HTMLElement).style.display = "none")}
-                />
-                <div>
-                  <span className="text-xs font-bold text-foreground block">Logo Preview</span>
-                  <span className="text-[11px] text-muted-foreground">This logo will appear on POS receipts and app headers.</span>
-                </div>
-              </div>
-            ) : (
-              <p className="text-[11px] text-muted-foreground mt-1">
-                No logo uploaded yet. Paste an image URL above to display your brand logo on receipts and headers.
-              </p>
-            )}
-          </div>
+          <LogoUploadField
+            value={logo}
+            onChange={setLogo}
+            label="Pharmacy Logo Photo"
+          />
 
           <div>
             <label className="text-xs font-semibold text-foreground">Address</label>

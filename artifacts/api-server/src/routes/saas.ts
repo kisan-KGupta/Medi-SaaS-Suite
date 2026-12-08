@@ -19,10 +19,10 @@ router.get("/pharmacy/settings", requireAuth, async (req: any, res): Promise<voi
   const pharmacyId = req.pharmacyId;
   if (!pharmacyId) {
     res.json({
-      name: "Sanjay Medical Pharmacy",
-      address: "Horizon Chowk, Butwal, Nepal",
-      phone: "+977 9800000000",
-      email: "contact@sanjaymedical.com",
+      name: "Medi-SaaS Platform",
+      address: "Cloud Workspace",
+      phone: "",
+      email: "support@medisaas.app",
       logo: "",
     });
     return;
@@ -55,10 +55,10 @@ router.patch("/pharmacy/settings", requireAuth, async (req: any, res): Promise<v
   if (!updated) {
     // If demo pharmacy ID 1 doesn't exist yet, insert it
     [updated] = await db.insert(pharmaciesTable).values({
-      name: name || "Sanjay Medical Pharmacy",
-      address: address || "Horizon Chowk, Butwal, Nepal",
+      name: name || "Demo Pharmacy",
+      address: address || "Main Street, Demo City",
       phone: phone || "+977 9800000000",
-      email: email || "contact@sanjaymedical.com",
+      email: email || "contact@medisaas.app",
       logo: logo || null,
       status: "ACTIVE",
     }).returning();
@@ -137,13 +137,20 @@ router.post("/saas/pharmacies", requireAuth, requireSuperAdmin, async (req, res)
     return;
   }
 
+  const normalizedAdminUsername = String(adminEmail).trim().toLowerCase();
+  const [existingAdmin] = await db.select().from(usersTable).where(eq(usersTable.username, normalizedAdminUsername));
+  if (existingAdmin) {
+    res.status(400).json({ error: "A user with this email/username already exists" });
+    return;
+  }
+
   // 1. Create pharmacy
   const [pharmacy] = await db.insert(pharmaciesTable).values({
     name,
     logo: logo || null,
     address: address || null,
     phone: phone || null,
-    email: email || adminEmail,
+    email: email || normalizedAdminUsername,
     status: "ACTIVE",
   }).returning();
 
@@ -166,7 +173,7 @@ router.post("/saas/pharmacies", requireAuth, requireSuperAdmin, async (req, res)
   // 3. Create Admin User
   const [adminUser] = await db.insert(usersTable).values({
     pharmacyId: pharmacy.id,
-    username: adminEmail,
+    username: normalizedAdminUsername,
     passwordHash: hashPassword(adminPassword),
     name: adminName || "Pharmacy Admin",
     role: "admin",

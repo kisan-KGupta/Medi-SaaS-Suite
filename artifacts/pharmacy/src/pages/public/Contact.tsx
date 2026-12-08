@@ -66,7 +66,7 @@ export default function Contact() {
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Headquarters</div>
-                  <div className="text-foreground font-semibold">Horizon Chowk, Butwal, Nepal</div>
+                  <div className="text-foreground font-semibold">Cloud SaaS Operations — Global Support</div>
                 </div>
               </div>
             </div>

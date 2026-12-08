@@ -164,7 +164,7 @@ export default function Onboarding() {
                   <label className="text-xs font-semibold text-foreground">Full Name</label>
                   <Input
                     required
-                    placeholder="e.g. Dr. Sanjay Sharma"
+                    placeholder="e.g. Dr. Aarav Sharma"
                     value={formData.adminName}
                     onChange={(e) => handleChange("adminName", e.target.value)}
                     className="mt-1"
@@ -175,7 +175,7 @@ export default function Onboarding() {
                   <Input
                     required
                     type="email"
-                    placeholder="sanjay@pharmacy.com"
+                    placeholder="owner@pharmacy.com"
                     value={formData.email}
                     onChange={(e) => handleChange("email", e.target.value)}
                     className="mt-1"
@@ -215,7 +215,7 @@ export default function Onboarding() {
                   <label className="text-xs font-semibold text-foreground">Pharmacy / Store Name</label>
                   <Input
                     required
-                    placeholder="e.g. Sanjay Medical Pharmacy"
+                    placeholder="e.g. Solution Pharmacy"
                     value={formData.pharmacyName}
                     onChange={(e) => handleChange("pharmacyName", e.target.value)}
                     className="mt-1"
@@ -224,7 +224,7 @@ export default function Onboarding() {
                 <div>
                   <label className="text-xs font-semibold text-foreground">Address</label>
                   <Input
-                    placeholder="Horizon Chowk, Butwal, Nepal"
+                    placeholder="Main Street, City"
                     value={formData.address}
                     onChange={(e) => handleChange("address", e.target.value)}
                     className="mt-1"

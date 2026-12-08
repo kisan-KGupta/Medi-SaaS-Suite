@@ -126,10 +126,10 @@ async function ensureDemoAccount(username: string): Promise<any | null> {
     let [pharmacy] = await db.select().from(pharmaciesTable).where(eq(pharmaciesTable.id, 1));
     if (!pharmacy) {
       [pharmacy] = await db.insert(pharmaciesTable).values({
-        name: "Sanjay Medical Pharmacy",
-        address: "Horizon Chowk, Butwal, Nepal",
+        name: "Demo Pharmacy",
+        address: "Main Street, Demo City",
         phone: "+977 9800000000",
-        email: "contact@sanjaymedical.com",
+        email: "contact@medisaas.app",
         status: "ACTIVE"
       }).onConflictDoNothing().returning();
     }
@@ -143,7 +143,7 @@ async function ensureDemoAccount(username: string): Promise<any | null> {
           pharmacyId: isSuper ? null : pharmId,
           username,
           passwordHash: hashPassword("admin123"),
-          name: isSuper ? "SaaS Super Admin" : "Sanjay Medical Admin",
+          name: isSuper ? "SaaS Super Admin" : "Pharmacy Admin",
           role: "admin",
           isSuperAdmin: isSuper,
           status: "ACTIVE"

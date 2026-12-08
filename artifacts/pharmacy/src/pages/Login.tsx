@@ -3,11 +3,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useLogin } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Stethoscope, ShieldCheck, TrendingUp, Package } from "lucide-react";
+import { Stethoscope, ShieldCheck, TrendingUp, Package, ArrowRight, Building2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const loginSchema = z.object({
@@ -47,51 +47,61 @@ export default function Login() {
   return (
     <div className="min-h-screen flex">
       {/* Left brand panel */}
-      <div className="hidden lg:flex lg:w-1/2 xl:w-[55%] flex-col justify-between p-12"
-        style={{ background: "linear-gradient(145deg, hsl(173,75%,28%) 0%, hsl(190,80%,20%) 100%)" }}>
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-white/15 rounded-xl flex items-center justify-center">
-            <Stethoscope className="w-5 h-5 text-white" />
-          </div>
-          <span className="text-white font-bold text-xl tracking-tight">Sanjay Medical</span>
+      <div className="hidden lg:flex lg:w-1/2 xl:w-[55%] flex-col justify-between p-12 relative overflow-hidden"
+        style={{ background: "linear-gradient(145deg, hsl(173,75%,26%) 0%, hsl(192,82%,18%) 100%)" }}>
+        <div className="flex items-center justify-between">
+          <Link href="/">
+            <div className="flex items-center gap-3 cursor-pointer">
+              <div className="w-10 h-10 bg-white/15 rounded-xl flex items-center justify-center backdrop-blur-sm border border-white/10">
+                <Stethoscope className="w-5 h-5 text-white" />
+              </div>
+              <span className="text-white font-bold text-xl tracking-tight">Medi-SaaS</span>
+            </div>
+          </Link>
+          <span className="text-xs font-semibold px-3 py-1 rounded-full bg-white/10 text-white/85 border border-white/15">
+            Cloud Pharmacy Suite
+          </span>
         </div>
 
         <div className="space-y-6">
           <h1 className="text-4xl xl:text-5xl font-bold text-white leading-tight">
             Pharmacy<br />Management<br />Made Simple
           </h1>
-          <p className="text-white/70 text-lg leading-relaxed max-w-sm">
-            Manage inventory, billing, purchases, and analytics — all in one place for your pharmacy in Butwal.
+          <p className="text-white/75 text-lg leading-relaxed max-w-md">
+            Manage inventory, fast POS billing, supplier purchases, and live analytics — all in one multi-tenant workspace for your pharmacy.
           </p>
           <div className="grid grid-cols-3 gap-4 pt-4">
             {[
-              { icon: Package, label: "Inventory", desc: "Track stock" },
+              { icon: Package, label: "Inventory", desc: "Batch & expiry" },
               { icon: TrendingUp, label: "Analytics", desc: "Live reports" },
               { icon: ShieldCheck, label: "Billing", desc: "Fast POS" },
             ].map(({ icon: Icon, label, desc }) => (
-              <div key={label} className="bg-white/10 rounded-xl p-4 backdrop-blur-sm">
-                <Icon className="w-5 h-5 text-white/80 mb-2" />
+              <div key={label} className="bg-white/10 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
+                <Icon className="w-5 h-5 text-white/90 mb-2" />
                 <div className="text-white text-sm font-semibold">{label}</div>
-                <div className="text-white/60 text-xs">{desc}</div>
+                <div className="text-white/65 text-xs">{desc}</div>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="text-white/40 text-sm">
-          Horizon Chowk, Butwal, Rupandehi, Nepal
+        <div className="flex items-center justify-between text-white/50 text-sm">
+          <span>Multi-Tenant Pharmacy Cloud Platform</span>
+          <Link href="/" className="text-white/80 hover:text-white underline-offset-4 hover:underline">
+            Back to website
+          </Link>
         </div>
       </div>
 
       {/* Right form panel */}
       <div className="flex-1 flex items-center justify-center p-6 bg-background">
-        <div className="w-full max-w-sm space-y-8">
+        <div className="w-full max-w-sm space-y-6">
           {/* Mobile logo */}
           <div className="lg:hidden flex items-center gap-3 justify-center">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-primary">
               <Stethoscope className="w-5 h-5 text-primary-foreground" />
             </div>
-            <span className="text-primary font-bold text-xl">Sanjay Medical</span>
+            <span className="text-primary font-bold text-xl">Medi-SaaS</span>
           </div>
 
           <div>
@@ -156,6 +166,21 @@ export default function Login() {
               <span>Cashier</span>
               <span className="font-mono bg-muted px-2 py-0.5 rounded text-foreground">cashier / cashier123</span>
             </div>
+          </div>
+
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Building2 className="h-4 w-4 text-primary shrink-0" />
+              <div className="text-xs">
+                <div className="font-semibold text-foreground">New pharmacy?</div>
+                <div className="text-muted-foreground">Create your own dashboard account</div>
+              </div>
+            </div>
+            <Link href="/register">
+              <Button size="sm" variant="outline" className="shrink-0 gap-1 border-primary/30 text-primary hover:bg-primary hover:text-primary-foreground">
+                Create <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
           </div>
         </div>
       </div>
