@@ -76,7 +76,7 @@ export default function Home() {
       <XRayLensHero
         eyebrow="Next-Gen Cloud Pharmacy SaaS"
         title="Modern pharmacy, simplified."
-        hiddenTitle="Zero expiry, instant billing."
+        hiddenTitle="Pharmacy POS, zero expiry."
         description="Empower your pharmacy with lightning-fast keyboard-first POS billing, automatic batch expiry alerts, granular staff permissions, and real-time cloud analytics."
         primaryCta={{ label: "Create Pharmacy Account", href: "#create-account" }}
         secondaryCta={{ label: "View Pricing Plans", href: "/pricing" }}

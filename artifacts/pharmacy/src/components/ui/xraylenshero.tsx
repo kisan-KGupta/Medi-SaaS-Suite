@@ -72,12 +72,12 @@ const LAYER = "col-start-1 row-start-1 flex items-center justify-center px-4 py-
 function LensHeadline({ title, hiddenTitle }: { title: string; hiddenTitle: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const { x, y, isSteering } = useWanderingPointer(boxRef);
-  const radius = useSpring(84, SPRING_SOFT);
+  const radius = useSpring(110, SPRING_SOFT);
   const diameter = useTransform(radius, (v) => v * 2);
   const lensMask = useMotionTemplate`radial-gradient(circle ${radius}px at ${x}px ${y}px, black 98%, transparent 100%)`;
   const surfaceMask = useMotionTemplate`radial-gradient(circle ${radius}px at ${x}px ${y}px, transparent 98%, black 100%)`;
   useEffect(() => {
-    radius.set(isSteering ? 124 : 84);
+    radius.set(isSteering ? 150 : 110);
   }, [isSteering, radius]);
   return (
     <div ref={boxRef} className="relative mt-4 grid w-full max-w-5xl cursor-none touch-pan-y">
