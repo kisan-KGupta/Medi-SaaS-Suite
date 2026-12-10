@@ -3,8 +3,6 @@ import { randomBytes, createHmac } from "crypto";
 import {
   db,
   pharmaciesTable,
-  plansTable,
-  subscriptionsTable,
   usersTable,
   rolesTable,
   permissionsTable,
@@ -24,7 +22,7 @@ function generateToken(userId: number): string {
 }
 
 router.post("/public/register-pharmacy", async (req, res): Promise<void> => {
-  const { adminName, email, password, pharmacyName, address, phone, planId } = req.body;
+  const { adminName, email, password, pharmacyName, address, phone } = req.body;
 
   if (!adminName || !email || !password || !pharmacyName) {
     res.status(400).json({ error: "All required fields (adminName, email, password, pharmacyName) must be provided." });
@@ -96,15 +94,6 @@ router.post("/public/register-pharmacy", async (req, res): Promise<void> => {
       status: "ACTIVE",
     }).returning();
 
-    // 4. Create 14-Day Trial Subscription
-    const endDate = new Date(Date.now() + 14 * 86400000);
-    const [sub] = await db.insert(subscriptionsTable).values({
-      pharmacyId: pharmacy.id,
-      planId: planId || "professional",
-      status: "TRIAL",
-      endDate,
-    }).returning();
-
     // Generate login bearer token
     const token = generateToken(adminUser.id);
 
@@ -112,7 +101,6 @@ router.post("/public/register-pharmacy", async (req, res): Promise<void> => {
       success: true,
       pharmacy: { id: pharmacy.id, name: pharmacy.name },
       user: { id: adminUser.id, username: adminUser.username, name: adminUser.name },
-      subscription: { status: sub.status, planId: sub.planId, endDate: sub.endDate?.toISOString() },
       token,
     });
   } catch (err: any) {

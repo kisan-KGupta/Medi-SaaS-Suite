@@ -4,7 +4,6 @@ import { PublicFooter } from "@/components/public/PublicFooter";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { XRayLensHero } from "@/components/ui/xraylenshero";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -50,7 +49,7 @@ export default function Home() {
       const res = await fetch("/api/public/register-pharmacy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...accountForm, planId: "professional" }),
+        body: JSON.stringify(accountForm),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -72,22 +71,68 @@ export default function Home() {
     <div className="min-h-screen flex flex-col bg-background selection:bg-primary/20">
       <PublicNavbar />
 
-      {/* X-Ray Lens Hero Section */}
-      <XRayLensHero
-        eyebrow="Next-Gen Cloud Pharmacy SaaS"
-        title="Modern pharmacy, simplified."
-        hiddenTitle="Pharmacy POS, zero expiry."
-        description="Empower your pharmacy with lightning-fast keyboard-first POS billing, automatic batch expiry alerts, granular staff permissions, and real-time cloud analytics."
-        primaryCta={{ label: "Create Pharmacy Account", href: "#create-account" }}
-        secondaryCta={{ label: "View Pricing Plans", href: "/pricing" }}
-        className="min-h-[82svh] pt-16 pb-14"
-      >
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-xs font-medium text-muted-foreground">
-          <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> No credit card required</span>
-          <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> Setup in under 2 minutes</span>
-          <span className="flex items-center gap-1.5"><CheckCircle className="h-4 w-4 text-emerald-500" /> Isolated tenant security</span>
+      {/* 3D Looping Video Hero Section */}
+      <section className="relative overflow-hidden min-h-[82svh] flex items-center bg-[#f4f8f7] border-b border-border/40">
+        {/* Background Looping 3D Pharmacy ERP Video */}
+        <video
+          src="/hero-pharmacy.mp4"
+          autoPlay
+          loop
+          muted
+          playsInline
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover object-right pointer-events-none select-none"
+        />
+
+        {/* Subtle left-side gradient scrim for crisp text readability */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-[#f4f8f7]/95 via-[#f4f8f7]/75 to-transparent lg:from-[#f4f8f7]/80 lg:via-[#f4f8f7]/25 lg:to-transparent pointer-events-none"
+        />
+
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full py-16 lg:py-24">
+          <div className="max-w-xl space-y-6">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-semibold text-primary backdrop-blur-sm">
+              <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+              Next-Gen Cloud Pharmacy SaaS
+            </div>
+
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-950 leading-[1.08]">
+              Modern pharmacy,{" "}
+              <span className="text-primary">simplified.</span>
+            </h1>
+
+            <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
+              Empower your pharmacy with lightning-fast keyboard-first POS billing, automatic batch expiry alerts, granular staff permissions, and real-time cloud analytics.
+            </p>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3.5">
+              <a href="#create-account">
+                <Button size="lg" className="font-bold px-7 gap-2 shadow-lg shadow-primary/25 rounded-full">
+                  Create Pharmacy Account <ArrowRight className="h-4 w-4" />
+                </Button>
+              </a>
+              <Link href="/pricing">
+                <Button size="lg" variant="outline" className="font-semibold px-7 rounded-full bg-white/80 backdrop-blur-sm border-slate-200 hover:bg-white">
+                  View Pricing Plans
+                </Button>
+              </Link>
+            </div>
+
+            <div className="pt-4 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs font-medium text-slate-600">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle className="h-4 w-4 text-emerald-500" /> No credit card required
+              </span>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle className="h-4 w-4 text-emerald-500" /> Setup in under 2 minutes
+              </span>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle className="h-4 w-4 text-emerald-500" /> Isolated tenant security
+              </span>
+            </div>
+          </div>
         </div>
-      </XRayLensHero>
+      </section>
 
       {/* 3D Dynamic Interactive Showcase of Live Dashboard Image */}
       <section className="pb-20 pt-2 bg-background">

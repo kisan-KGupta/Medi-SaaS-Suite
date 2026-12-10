@@ -8,11 +8,9 @@ import { useAuth } from "@/lib/auth";
 import {
   User,
   Building,
-  CreditCard,
   CheckCircle2,
   ArrowRight,
   ArrowLeft,
-  Stethoscope,
   ShieldCheck,
   Sparkles
 } from "lucide-react";
@@ -20,9 +18,6 @@ import {
 export default function Onboarding() {
   const [, setLocation] = useLocation();
   const { login } = useAuth();
-
-  const searchParams = new URLSearchParams(window.location.search);
-  const initialPlan = searchParams.get("plan") || "professional";
 
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -36,7 +31,6 @@ export default function Onboarding() {
     pharmacyName: "",
     address: "",
     phone: "",
-    planId: initialPlan,
   });
 
   const handleChange = (field: string, value: string) => {
@@ -64,8 +58,12 @@ export default function Onboarding() {
   };
 
   const handleRegister = async () => {
-    setLoading(true);
     setErrorMsg("");
+    if (!formData.pharmacyName || !formData.phone) {
+      setErrorMsg("Please enter your pharmacy name and phone number.");
+      return;
+    }
+    setLoading(true);
     try {
       const res = await fetch("/api/public/register-pharmacy", {
         method: "POST",
@@ -81,10 +79,8 @@ export default function Onboarding() {
       // Automatically log in with received token
       if (data.token) {
         login(data.token);
-        setStep(4);
-      } else {
-        setStep(4);
       }
+      setStep(3);
     } catch (err: any) {
       setErrorMsg(err.message || "An unexpected error occurred.");
     } finally {
@@ -100,24 +96,23 @@ export default function Onboarding() {
         {/* Progress Bar Header */}
         <div className="mb-10 space-y-4 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-xs font-semibold text-primary">
-            <Sparkles className="h-3.5 w-3.5" /> 14-Day Free Trial Onboarding
+            <Sparkles className="h-3.5 w-3.5" /> Free Pharmacy Account Setup
           </div>
           <h1 className="text-3xl font-extrabold text-foreground tracking-tight sm:text-4xl">
             Set Up Your Pharmacy Account
           </h1>
           <p className="text-sm text-muted-foreground">
-            Complete the 4 quick steps below to activate your pharmacy SaaS workspace.
+            Complete the quick steps below to create your free pharmacy account and launch the ERP.
           </p>
 
           {/* Stepper Steps */}
-          <div className="pt-6 max-w-xl mx-auto flex items-center justify-between relative">
+          <div className="pt-6 max-w-md mx-auto flex items-center justify-between relative">
             <div className="absolute top-1/2 left-0 right-0 h-0.5 bg-border -translate-y-1/2 z-0" />
 
             {[
               { num: 1, label: "Account", icon: User },
               { num: 2, label: "Pharmacy", icon: Building },
-              { num: 3, label: "Plan", icon: CreditCard },
-              { num: 4, label: "Complete", icon: CheckCircle2 },
+              { num: 3, label: "Complete", icon: CheckCircle2 },
             ].map((s) => {
               const isDone = step > s.num;
               const isCurrent = step === s.num;
@@ -246,62 +241,15 @@ export default function Onboarding() {
                 <Button variant="outline" onClick={() => setStep(1)} className="gap-2">
                   <ArrowLeft className="h-4 w-4" /> Back
                 </Button>
-                <Button onClick={handleNext} className="font-bold gap-2">
-                  Select Subscription Plan <ArrowRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Step 3: Choose Plan */}
-          {step === 3 && (
-            <div className="space-y-6">
-              <div>
-                <h3 className="text-xl font-bold text-foreground">Step 3: Select Your Subscription Plan</h3>
-                <p className="text-xs text-muted-foreground">Select a plan for your 14-day trial. You can change plans anytime.</p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  { id: "starter", name: "Starter", price: "$24/mo", desc: "Small retail pharmacy" },
-                  { id: "professional", name: "Professional", price: "$49/mo", desc: "Busy pharmacy + full RBAC" },
-                  { id: "business", name: "Business", price: "$79/mo", desc: "Multi-location & enterprise" },
-                ].map((plan) => {
-                  const isSelected = formData.planId === plan.id;
-                  return (
-                    <div
-                      key={plan.id}
-                      onClick={() => handleChange("planId", plan.id)}
-                      className={`cursor-pointer p-4 rounded-xl border transition-all ${
-                        isSelected
-                          ? "border-primary bg-primary/10 shadow-md ring-2 ring-primary/20"
-                          : "border-border bg-card hover:border-border/80"
-                      }`}
-                    >
-                      <div className="flex justify-between items-start">
-                        <h4 className="font-bold text-foreground text-sm">{plan.name}</h4>
-                        {isSelected && <CheckCircle2 className="h-4 w-4 text-primary" />}
-                      </div>
-                      <div className="text-xl font-extrabold text-foreground mt-2">{plan.price}</div>
-                      <div className="text-xs text-muted-foreground mt-1">{plan.desc}</div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="pt-4 flex justify-between">
-                <Button variant="outline" onClick={() => setStep(2)} className="gap-2">
-                  <ArrowLeft className="h-4 w-4" /> Back
-                </Button>
                 <Button onClick={handleRegister} disabled={loading} className="font-bold gap-2 shadow-lg shadow-primary/30">
-                  {loading ? "Activating Pharmacy..." : "Create My Pharmacy & Start Trial"}
+                  {loading ? "Creating Account..." : "Create Free Pharmacy Account"} <ArrowRight className="h-4 w-4" />
                 </Button>
               </div>
             </div>
           )}
 
-          {/* Step 4: Completion & Direct Access */}
-          {step === 4 && (
+          {/* Step 3: Completion & Direct Access */}
+          {step === 3 && (
             <div className="text-center py-8 space-y-6">
               <div className="w-16 h-16 rounded-full bg-emerald-500/10 text-emerald-500 mx-auto flex items-center justify-center">
                 <CheckCircle2 className="h-10 w-10" />
@@ -309,7 +257,7 @@ export default function Onboarding() {
               <div className="space-y-2">
                 <h3 className="text-2xl font-extrabold text-foreground">Pharmacy Setup Complete!</h3>
                 <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                  Welcome to Medi-SaaS, <strong>{formData.pharmacyName}</strong>! Your 14-day trial has been activated.
+                  Welcome to Medi-SaaS, <strong>{formData.pharmacyName}</strong>! Your free pharmacy account is active and ready to use.
                 </p>
               </div>
 
