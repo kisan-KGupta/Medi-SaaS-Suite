@@ -6,23 +6,61 @@ import { LoginBody } from "@workspace/api-zod";
 
 const router: IRouter = Router();
 
-const SESSION_SECRET = process.env.SESSION_SECRET ?? "medisaas-secret-session-key";
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  (() => {
+    if (process.env.NODE_ENV === "production") {
+      console.error("SECURITY WARNING: SESSION_SECRET is not configured. Using ephemeral runtime secret.");
+    }
+    return randomBytes(32).toString("hex");
+  })();
 
-// In-memory token store: token -> userId
-const tokenStore = new Map<string, number>();
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
-function generateToken(userId: number): string {
-  const payload = `${userId}:${Date.now()}:${randomBytes(16).toString("hex")}`;
+// In-memory token store: token -> { userId, expiresAt }
+const tokenStore = new Map<string, { userId: number; expiresAt: number }>();
+// Revoked tokens set (prevents reuse of logged-out tokens)
+const revokedTokens = new Set<string>();
+
+// Simple sliding-window rate limiter for auth endpoints (OWASP A07)
+const authRateMap = new Map<string, { count: number; resetAt: number }>();
+export function checkRateLimit(key: string, maxAttempts = 15, windowMs = 15 * 60 * 1000): boolean {
+  const now = Date.now();
+  const entry = authRateMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    authRateMap.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxAttempts) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+export function generateToken(userId: number): string {
+  const issuedAt = Date.now();
+  const payload = `${userId}:${issuedAt}:${randomBytes(16).toString("hex")}`;
   const sig = createHmac("sha256", SESSION_SECRET).update(payload).digest("hex");
   const token = Buffer.from(`${payload}.${sig}`).toString("base64url");
-  tokenStore.set(token, userId);
+  tokenStore.set(token, { userId, expiresAt: issuedAt + TOKEN_TTL_MS });
   return token;
 }
 
 function verifyToken(token: string): number | null {
-  if (tokenStore.has(token)) {
-    return tokenStore.get(token)!;
+  if (revokedTokens.has(token)) {
+    return null;
   }
+
+  const cached = tokenStore.get(token);
+  if (cached) {
+    if (Date.now() > cached.expiresAt) {
+      tokenStore.delete(token);
+      return null;
+    }
+    return cached.userId;
+  }
+
   try {
     const decoded = Buffer.from(token, "base64url").toString("utf8");
     const lastDotIndex = decoded.lastIndexOf(".");
@@ -37,11 +75,13 @@ function verifyToken(token: string): number | null {
       return null;
     }
 
-    const [userIdStr] = payload.split(":");
+    const [userIdStr, issuedAtStr] = payload.split(":");
     const userId = parseInt(userIdStr, 10);
-    if (isNaN(userId)) return null;
+    const issuedAt = parseInt(issuedAtStr, 10);
+    if (isNaN(userId) || isNaN(issuedAt)) return null;
+    if (Date.now() - issuedAt > TOKEN_TTL_MS) return null;
 
-    tokenStore.set(token, userId);
+    tokenStore.set(token, { userId, expiresAt: issuedAt + TOKEN_TTL_MS });
     return userId;
   } catch {
     return null;
@@ -59,6 +99,7 @@ export function verifyPassword(password: string, stored: string): boolean {
   if (!salt || !hash) return false;
   const hashBuffer = Buffer.from(hash, "hex");
   const suppliedHash = scryptSync(password, salt, 64);
+  if (hashBuffer.length !== suppliedHash.length) return false;
   return timingSafeEqual(hashBuffer, suppliedHash);
 }
 
@@ -120,8 +161,11 @@ export async function requireAuth(req: any, res: any, next: any): Promise<void> 
   next();
 }
 
-// Helper to provision or reset demo accounts if missing or password mismatch
+// Helper to provision demo accounts ONLY when explicitly enabled or in non-production, and NEVER reset existing passwords
 async function ensureDemoAccount(username: string): Promise<any | null> {
+  if (process.env.NODE_ENV === "production" && process.env.ENABLE_DEMO_ACCOUNTS !== "true") {
+    return null;
+  }
   try {
     let [pharmacy] = await db.select().from(pharmaciesTable).where(eq(pharmaciesTable.id, 1));
     if (!pharmacy) {
@@ -137,47 +181,33 @@ async function ensureDemoAccount(username: string): Promise<any | null> {
 
     if (username === "admin" || username === "superadmin") {
       const [existing] = await db.select().from(usersTable).where(eq(usersTable.username, username));
+      if (existing) return null; // Never overwrite existing user's password
       const isSuper = username === "superadmin";
-      if (!existing) {
-        const [newUser] = await db.insert(usersTable).values({
-          pharmacyId: isSuper ? null : pharmId,
-          username,
-          passwordHash: hashPassword("admin123"),
-          name: isSuper ? "SaaS Super Admin" : "Pharmacy Admin",
-          role: "admin",
-          isSuperAdmin: isSuper,
-          status: "ACTIVE"
-        }).returning();
-        return newUser;
-      } else {
-        await db.update(usersTable)
-          .set({ passwordHash: hashPassword("admin123"), status: "ACTIVE" })
-          .where(eq(usersTable.id, existing.id));
-        const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, existing.id));
-        return updated;
-      }
+      const [newUser] = await db.insert(usersTable).values({
+        pharmacyId: isSuper ? null : pharmId,
+        username,
+        passwordHash: hashPassword("admin123"),
+        name: isSuper ? "SaaS Super Admin" : "Pharmacy Admin",
+        role: "admin",
+        isSuperAdmin: isSuper,
+        status: "ACTIVE"
+      }).returning();
+      return newUser;
     }
 
     if (username === "cashier") {
       const [existing] = await db.select().from(usersTable).where(eq(usersTable.username, "cashier"));
-      if (!existing) {
-        const [newUser] = await db.insert(usersTable).values({
-          pharmacyId: pharmId,
-          username: "cashier",
-          passwordHash: hashPassword("cashier123"),
-          name: "Main Counter Cashier",
-          role: "cashier",
-          isSuperAdmin: false,
-          status: "ACTIVE"
-        }).returning();
-        return newUser;
-      } else {
-        await db.update(usersTable)
-          .set({ passwordHash: hashPassword("cashier123"), status: "ACTIVE" })
-          .where(eq(usersTable.id, existing.id));
-        const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, existing.id));
-        return updated;
-      }
+      if (existing) return null; // Never overwrite existing user's password
+      const [newUser] = await db.insert(usersTable).values({
+        pharmacyId: pharmId,
+        username: "cashier",
+        passwordHash: hashPassword("cashier123"),
+        name: "Main Counter Cashier",
+        role: "cashier",
+        isSuperAdmin: false,
+        status: "ACTIVE"
+      }).returning();
+      return newUser;
     }
   } catch (err) {
     console.error("Auto-provision demo account failed:", err);
@@ -186,6 +216,12 @@ async function ensureDemoAccount(username: string): Promise<any | null> {
 }
 
 router.post("/auth/login", async (req, res): Promise<void> => {
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!checkRateLimit(`login:${clientIp}`, 15, 15 * 60 * 1000)) {
+    res.status(429).json({ error: "Too many login attempts. Please try again later." });
+    return;
+  }
+
   const parsed = LoginBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -198,7 +234,7 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   let [user] = await db.select().from(usersTable).where(eq(usersTable.username, username));
   let valid = user ? verifyPassword(password, user.passwordHash) : false;
 
-  if ((!user || !valid) && (username === "admin" || username === "cashier" || username === "superadmin")) {
+  if (!user && (username === "admin" || username === "cashier" || username === "superadmin")) {
     const expectedPassword = username === "cashier" ? "cashier123" : "admin123";
     if (password === expectedPassword) {
       user = await ensureDemoAccount(username);
@@ -213,8 +249,8 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     return;
   }
 
-  if (user.status === "SUSPENDED") {
-    res.status(403).json({ error: "User account is suspended" });
+  if (user.status === "SUSPENDED" || user.status === "INACTIVE") {
+    res.status(403).json({ error: "User account is suspended or inactive" });
     return;
   }
 
@@ -276,7 +312,10 @@ router.get("/auth/me", requireAuth, async (req: any, res): Promise<void> => {
 router.post("/auth/logout", requireAuth, async (req: any, res): Promise<void> => {
   const authHeader = req.headers.authorization as string | undefined;
   const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-  if (token) tokenStore.delete(token);
+  if (token) {
+    tokenStore.delete(token);
+    revokedTokens.add(token);
+  }
   res.json({ success: true });
 });
 

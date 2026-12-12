@@ -40,7 +40,7 @@ export default function Home() {
       toast({ variant: "destructive", title: "Missing fields", description: "Please fill in pharmacy name, owner name, email, and password." });
       return;
     }
-    if (accountForm.password.length < 6) {
+    if (accountForm.password.trim().length < 6) {
       toast({ variant: "destructive", title: "Weak password", description: "Password must be at least 6 characters." });
       return;
     }
@@ -49,11 +49,25 @@ export default function Home() {
       const res = await fetch("/api/public/register-pharmacy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(accountForm),
+        body: JSON.stringify({
+          ...accountForm,
+          pharmacyName: accountForm.pharmacyName.trim(),
+          adminName: accountForm.adminName.trim(),
+          email: accountForm.email.trim(),
+          password: accountForm.password.trim(),
+          phone: accountForm.phone.trim(),
+          address: accountForm.address.trim(),
+        }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        throw new Error(data.error || "Could not create pharmacy account");
+        throw new Error(data.error || `Could not create pharmacy account (${res.status})`);
       }
       if (data.token) {
         login(data.token);

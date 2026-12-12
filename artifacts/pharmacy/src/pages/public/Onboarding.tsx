@@ -40,16 +40,23 @@ export default function Onboarding() {
   const handleNext = () => {
     setErrorMsg("");
     if (step === 1) {
-      if (!formData.adminName || !formData.email || !formData.password) {
+      const adminName = formData.adminName.trim();
+      const email = formData.email.trim();
+      const password = formData.password.trim();
+      if (!adminName || !email || !password) {
         setErrorMsg("Please fill in all account fields.");
         return;
       }
-      if (formData.password.length < 6) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setErrorMsg("Please enter a valid email address.");
+        return;
+      }
+      if (password.length < 6) {
         setErrorMsg("Password must be at least 6 characters.");
         return;
       }
     } else if (step === 2) {
-      if (!formData.pharmacyName || !formData.phone) {
+      if (!formData.pharmacyName.trim() || !formData.phone.trim()) {
         setErrorMsg("Please enter your pharmacy name and phone number.");
         return;
       }
@@ -59,7 +66,7 @@ export default function Onboarding() {
 
   const handleRegister = async () => {
     setErrorMsg("");
-    if (!formData.pharmacyName || !formData.phone) {
+    if (!formData.pharmacyName.trim() || !formData.phone.trim()) {
       setErrorMsg("Please enter your pharmacy name and phone number.");
       return;
     }
@@ -68,12 +75,25 @@ export default function Onboarding() {
       const res = await fetch("/api/public/register-pharmacy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          adminName: formData.adminName.trim(),
+          email: formData.email.trim(),
+          password: formData.password.trim(),
+          pharmacyName: formData.pharmacyName.trim(),
+          address: formData.address.trim(),
+          phone: formData.phone.trim(),
+        }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        throw new Error(data.error || "Registration failed");
+        throw new Error(data.error || `Registration failed (${res.status})`);
       }
 
       // Automatically log in with received token

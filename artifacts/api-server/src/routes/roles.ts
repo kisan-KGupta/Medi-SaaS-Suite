@@ -14,6 +14,11 @@ import { subscriptionCheckMiddleware } from "../middlewares/subscription";
 
 const router: IRouter = Router();
 
+function parsePositiveInt(val: string): number | null {
+  const n = Number(val);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 // GET /api/permissions - List all system permissions
 router.get("/permissions", requireAuth, subscriptionCheckMiddleware, async (req: any, res): Promise<void> => {
   const perms = await db.select().from(permissionsTable).orderBy(permissionsTable.module, permissionsTable.name);
@@ -50,7 +55,7 @@ router.get("/roles", requireAuth, subscriptionCheckMiddleware, requirePermission
       }
 
       // Count assigned staff members
-      const [userCountRes] = await db.select().from(usersTable).where(eq(usersTable.roleId, role.id));
+      const assignedUsers = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.roleId, role.id));
 
       return {
         id: role.id,
@@ -60,7 +65,7 @@ router.get("/roles", requireAuth, subscriptionCheckMiddleware, requirePermission
         isSystem: role.isSystem,
         permissions: permKeys,
         permissionIds: permIds,
-        userCount: userCountRes ? 1 : 0,
+        userCount: assignedUsers.length,
         createdAt: role.createdAt.toISOString(),
       };
     })
@@ -116,8 +121,13 @@ router.post("/roles", requireAuth, subscriptionCheckMiddleware, requirePermissio
 
 // PUT /api/roles/:id - Update role & permissions
 router.put("/roles/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("role.update"), async (req: any, res): Promise<void> => {
-  const roleId = parseInt(req.params.id);
+  const roleId = parsePositiveInt(req.params.id);
+  if (!roleId) { res.status(400).json({ error: "Invalid role ID" }); return; }
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Tenant context missing" });
+    return;
+  }
 
   const conditions = [eq(rolesTable.id, roleId)];
   if (!req.user.isSuperAdmin && pharmacyId) {
@@ -169,8 +179,13 @@ router.put("/roles/:id", requireAuth, subscriptionCheckMiddleware, requirePermis
 
 // DELETE /api/roles/:id - Delete custom role
 router.delete("/roles/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("role.delete"), async (req: any, res): Promise<void> => {
-  const roleId = parseInt(req.params.id);
+  const roleId = parsePositiveInt(req.params.id);
+  if (!roleId) { res.status(400).json({ error: "Invalid role ID" }); return; }
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Tenant context missing" });
+    return;
+  }
 
   const conditions = [eq(rolesTable.id, roleId)];
   if (!req.user.isSuperAdmin && pharmacyId) {
@@ -195,6 +210,10 @@ router.delete("/roles/:id", requireAuth, subscriptionCheckMiddleware, requirePer
 // GET /api/users - List staff users for pharmacy
 router.get("/users", requireAuth, subscriptionCheckMiddleware, requirePermission("staff.view"), async (req: any, res): Promise<void> => {
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Tenant context missing" });
+    return;
+  }
   const conditions = [];
 
   if (!req.user.isSuperAdmin && pharmacyId) {
@@ -238,14 +257,39 @@ router.post("/users", requireAuth, subscriptionCheckMiddleware, requirePermissio
     return;
   }
 
-  const { username, password, name, roleId } = req.body;
-  if (!username || !password || !name) {
+  const { username, password, name, roleId } = req.body ?? {};
+  const normalizedUsername = username ? String(username).trim().toLowerCase() : "";
+  const trimmedName = name ? String(name).trim() : "";
+  const trimmedPassword = password ? String(password).trim() : "";
+
+  if (!normalizedUsername || !trimmedPassword || !trimmedName) {
     res.status(400).json({ error: "Username, password, and name are required" });
     return;
   }
+  if (trimmedPassword.length < 6) {
+    res.status(400).json({ error: "Password must be at least 6 characters" });
+    return;
+  }
 
-  const normalizedUsername = String(username).trim().toLowerCase();
   const activePharmacyId = pharmacyId ?? (req.body.pharmacyId || 1);
+
+  let parsedRoleId: number | null = null;
+  if (roleId !== undefined && roleId !== null && roleId !== "") {
+    parsedRoleId = parsePositiveInt(String(roleId));
+    if (!parsedRoleId) {
+      res.status(400).json({ error: "Invalid roleId" });
+      return;
+    }
+    const roleConds = [eq(rolesTable.id, parsedRoleId)];
+    if (!req.user.isSuperAdmin) {
+      roleConds.push(eq(rolesTable.pharmacyId, activePharmacyId));
+    }
+    const [targetRole] = await db.select({ id: rolesTable.id }).from(rolesTable).where(and(...roleConds));
+    if (!targetRole) {
+      res.status(400).json({ error: "Selected role does not belong to this pharmacy" });
+      return;
+    }
+  }
 
   // Check username uniqueness
   const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.username, normalizedUsername));
@@ -257,10 +301,10 @@ router.post("/users", requireAuth, subscriptionCheckMiddleware, requirePermissio
   const [newUser] = await db.insert(usersTable).values({
     pharmacyId: activePharmacyId,
     username: normalizedUsername,
-    passwordHash: hashPassword(password),
+    passwordHash: hashPassword(String(password).trim()),
     name: String(name).trim(),
     role: "cashier",
-    roleId: roleId ? parseInt(roleId) : null,
+    roleId: parsedRoleId,
     isSuperAdmin: false,
     status: "ACTIVE",
   }).returning();
@@ -278,8 +322,13 @@ router.post("/users", requireAuth, subscriptionCheckMiddleware, requirePermissio
 
 // PATCH /api/users/:id - Update staff user (name, username, roleId, status, optional password)
 router.patch("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("staff.update"), async (req: any, res): Promise<void> => {
-  const userId = parseInt(req.params.id);
+  const userId = parsePositiveInt(req.params.id);
+  if (!userId) { res.status(400).json({ error: "Invalid user ID" }); return; }
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Tenant context missing" });
+    return;
+  }
 
   const conditions = [eq(usersTable.id, userId)];
   if (!req.user.isSuperAdmin && pharmacyId) {
@@ -289,6 +338,10 @@ router.patch("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePerm
   const [existing] = await db.select().from(usersTable).where(and(...conditions));
   if (!existing) {
     res.status(404).json({ error: "User not found" });
+    return;
+  }
+  if (existing.isSuperAdmin && !req.user.isSuperAdmin) {
+    res.status(403).json({ error: "Forbidden" });
     return;
   }
 
@@ -310,7 +363,25 @@ router.patch("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePerm
     }
   }
   if (roleId !== undefined) {
-    updates.roleId = roleId ? parseInt(roleId) : null;
+    if (roleId === null || roleId === "") {
+      updates.roleId = null;
+    } else {
+      const parsedRoleId = parsePositiveInt(String(roleId));
+      if (!parsedRoleId) {
+        res.status(400).json({ error: "Invalid roleId" });
+        return;
+      }
+      const roleConds = [eq(rolesTable.id, parsedRoleId)];
+      if (!req.user.isSuperAdmin && pharmacyId) {
+        roleConds.push(eq(rolesTable.pharmacyId, pharmacyId));
+      }
+      const [targetRole] = await db.select({ id: rolesTable.id }).from(rolesTable).where(and(...roleConds));
+      if (!targetRole) {
+        res.status(400).json({ error: "Selected role does not belong to this pharmacy" });
+        return;
+      }
+      updates.roleId = parsedRoleId;
+    }
   }
   if (status !== undefined && ["ACTIVE", "SUSPENDED", "INACTIVE"].includes(status)) {
     updates.status = status;
@@ -347,13 +418,18 @@ router.patch("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePerm
 
 // DELETE /api/users/:id - Delete staff user
 router.delete("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("staff.update"), async (req: any, res): Promise<void> => {
-  const userId = parseInt(req.params.id);
+  const userId = parsePositiveInt(req.params.id);
+  if (!userId) { res.status(400).json({ error: "Invalid user ID" }); return; }
   if (userId === req.user.id) {
     res.status(400).json({ error: "You cannot delete your own account" });
     return;
   }
 
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Tenant context missing" });
+    return;
+  }
   const conditions = [eq(usersTable.id, userId)];
   if (!req.user.isSuperAdmin && pharmacyId) {
     conditions.push(eq(usersTable.pharmacyId, pharmacyId));
@@ -362,6 +438,10 @@ router.delete("/users/:id", requireAuth, subscriptionCheckMiddleware, requirePer
   const [existing] = await db.select().from(usersTable).where(and(...conditions));
   if (!existing) {
     res.status(404).json({ error: "User not found" });
+    return;
+  }
+  if (existing.isSuperAdmin && !req.user.isSuperAdmin) {
+    res.status(403).json({ error: "Forbidden" });
     return;
   }
 

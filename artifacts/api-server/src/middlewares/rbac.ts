@@ -31,8 +31,8 @@ export function requirePermission(permissionKey: string) {
         .where(eq(permissionsTable.key, permissionKey));
 
       if (!perm) {
-        // System permission key not registered yet, default allow or log warning
-        next();
+        // Fail-closed: unknown permission keys must not grant access
+        res.status(403).json({ error: `Forbidden: Unrecognized permission (${permissionKey})` });
         return;
       }
 

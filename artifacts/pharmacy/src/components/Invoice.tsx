@@ -40,6 +40,15 @@ function formatDate(dateStr: string): string {
   return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export default function Invoice({ data, onClose }: InvoiceProps) {
   const printRef = useRef<HTMLDivElement>(null);
   const { data: user } = useGetMe();
@@ -50,11 +59,12 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
     if (!content) return;
     const win = window.open("", "_blank", "width=800,height=900");
     if (!win) return;
+    const safeTitle = `Invoice ${escapeHtml(String(data.billNumber))} - ${escapeHtml(String(pharmacyName))}`;
     win.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Invoice ${data.billNumber} - ${pharmacyName}</title>
+          <title>${safeTitle}</title>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #111; background: #fff; padding: 24px; }
@@ -117,18 +127,18 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
         </div>
 
         {/* Invoice Content */}
-        <div className="overflow-auto flex-1 p-6">
+        <div className="overflow-auto flex-1 p-4 sm:p-6">
           <div ref={printRef}>
             {/* Header */}
             <div className="invoice-header text-center border-b-2 border-teal-600 pb-3 mb-4">
-              <div className="pharmacy-name text-2xl font-extrabold text-teal-600 tracking-tight">{pharmacyName}</div>
+              <div className="pharmacy-name text-xl sm:text-2xl font-extrabold text-teal-600 tracking-tight">{pharmacyName}</div>
               <div className="pharmacy-sub text-xs text-gray-500 mt-1">
                 Powered by Medi-SaaS Cloud POS
               </div>
             </div>
 
             {/* Meta */}
-            <div className="invoice-meta flex justify-between mb-4 text-xs">
+            <div className="invoice-meta flex flex-wrap justify-between gap-2 mb-4 text-xs">
               <div className="invoice-meta-block">
                 <div className="bill-title text-xs font-bold text-teal-600 uppercase tracking-widest mb-1">Tax Invoice</div>
                 <div className="text-gray-500">Bill No: <span className="font-semibold text-gray-800">{data.billNumber}</span></div>
@@ -153,7 +163,8 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
             </div>
 
             {/* Items Table */}
-            <table className="w-full border-collapse text-xs mb-4">
+            <div className="overflow-x-auto mb-4">
+            <table className="w-full min-w-[440px] border-collapse text-xs">
               <thead>
                 <tr className="bg-teal-600 text-white">
                   <th className="px-2 py-2 text-left font-semibold">#</th>
@@ -179,10 +190,11 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
                 ))}
               </tbody>
             </table>
+            </div>
 
             {/* Totals */}
             <div className="flex justify-end mb-6">
-              <div className="w-60 border border-gray-200 rounded-lg overflow-hidden text-xs">
+              <div className="w-full sm:w-60 border border-gray-200 rounded-lg overflow-hidden text-xs">
                 <div className="flex justify-between px-3 py-1.5 bg-gray-50">
                   <span className="text-gray-500">Subtotal</span>
                   <span className="font-medium">{formatNPR(data.subtotal)}</span>

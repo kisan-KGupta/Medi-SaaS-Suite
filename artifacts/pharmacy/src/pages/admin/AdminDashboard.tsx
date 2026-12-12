@@ -100,7 +100,8 @@ export default function AdminDashboard() {
           </Link>
         </div>
 
-        <table className="w-full text-left text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[600px] text-left text-sm">
           <thead className="bg-muted/50 font-semibold text-muted-foreground border-b border-border">
             <tr>
               <th className="p-3">Pharmacy Name</th>
@@ -134,6 +135,7 @@ export default function AdminDashboard() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

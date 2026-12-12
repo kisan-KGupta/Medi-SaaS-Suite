@@ -85,7 +85,7 @@ export default function Billing() {
     (acc, i) => acc + i.unitPrice * i.quantity * (i.vatPercent / 100),
     0
   );
-  const total = subtotal + vatAmount - discountAmount;
+  const total = Math.max(0, subtotal + vatAmount - discountAmount);
 
   const handleCheckout = () => {
     if (cart.length === 0) return;
@@ -135,14 +135,15 @@ export default function Billing() {
          <span>Current Bill</span>
          <div className="flex items-center gap-2">
            <Button
-             size="icon"
+             size="sm"
              variant="outline"
-             className="h-9 w-9 lg:hidden"
+             className="h-9 gap-1.5 lg:hidden text-xs font-semibold"
              onClick={() => setShowMedicineList(true)}
              aria-label="Search and add medicine"
              title="Search and add medicine"
            >
              <ListPlus className="w-4 h-4" />
+             <span>Add Medicine</span>
            </Button>
            {lastSale && (
              <Button
@@ -204,7 +205,7 @@ export default function Billing() {
       </div>
 
       <div className="p-4 border-t space-y-3 bg-muted/20">
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-medium text-muted-foreground">
               Customer Name
@@ -242,7 +243,7 @@ export default function Billing() {
               value={discountAmount}
               min={0}
               onChange={(e) =>
-                setDiscountAmount(Math.max(0, Number(e.target.value)))
+                setDiscountAmount(Math.max(0, Number(e.target.value) || 0))
               }
             />
           </div>
@@ -384,7 +385,7 @@ export default function Billing() {
         </div>
       )}
 
-      <div className="h-[calc(100vh-8rem)] flex flex-col lg:flex-row gap-4 md:gap-6">
+      <div className="h-[calc(100dvh-6.5rem)] lg:h-[calc(100vh-8rem)] flex flex-col lg:flex-row gap-4 md:gap-6">
         {/* Current bill — large left workspace */}
         <div className="flex lg:hidden flex-1 min-h-0 flex-col border rounded-md bg-card shadow-sm">
           {CartPanel}

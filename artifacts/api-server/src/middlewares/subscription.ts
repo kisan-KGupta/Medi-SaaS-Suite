@@ -36,6 +36,6 @@ export async function subscriptionCheckMiddleware(req: any, res: Response, next:
 
     next();
   } catch (err) {
-    next();
+    res.status(503).json({ error: "Service unavailable while verifying subscription status." });
   }
 }

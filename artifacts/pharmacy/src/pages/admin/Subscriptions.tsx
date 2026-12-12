@@ -15,7 +15,7 @@ export default function Subscriptions() {
   });
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 max-w-7xl mx-auto">
       <div className="border-b border-border pb-4">
         <h1 className="text-2xl font-bold text-foreground tracking-tight flex items-center gap-2">
           <CreditCard className="h-6 w-6 text-primary" /> Active Subscriptions Audit
@@ -25,8 +25,8 @@ export default function Subscriptions() {
         </p>
       </div>
 
-      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
-        <table className="w-full text-left text-sm">
+      <div className="bg-card border border-border rounded-xl overflow-x-auto shadow-sm">
+        <table className="w-full min-w-[600px] text-left text-sm">
           <thead className="bg-muted/50 font-semibold text-muted-foreground border-b border-border">
             <tr>
               <th className="p-3.5">Pharmacy Name</th>

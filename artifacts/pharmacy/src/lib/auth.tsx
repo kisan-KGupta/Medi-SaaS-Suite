@@ -33,8 +33,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) {
       localStorage.removeItem("pharmacy_token");
       setToken(null);
+      queryClient.removeQueries({ queryKey: getGetMeQueryKey() });
     }
-  }, [error]);
+  }, [error, queryClient]);
 
   const login = (newToken: string) => {
     localStorage.setItem("pharmacy_token", newToken);

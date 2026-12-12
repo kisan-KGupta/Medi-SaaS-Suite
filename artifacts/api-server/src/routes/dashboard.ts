@@ -15,14 +15,23 @@ function row(result: any, index = 0): any {
   return (result as any).rows?.[index] ?? (result as any)[index] ?? {};
 }
 
+function resolvePharmacyId(req: any, res: any): number | null {
+  if (!req.user.isSuperAdmin && !req.user.pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return null;
+  }
+  return req.user.pharmacyId ?? 1;
+}
+
 router.get("/dashboard/summary", requireAuth, subscriptionCheckMiddleware, requirePermission("dashboard.view"), async (req: any, res): Promise<void> => {
+  const pharmacyId = resolvePharmacyId(req, res);
+  if (pharmacyId === null) return;
+
   const now = new Date();
   const today = toDateString(now);
   const weekAgo = toDateString(new Date(now.getTime() - 7 * 86400000));
   const monthAgo = toDateString(new Date(now.getTime() - 30 * 86400000));
   const in30 = toDateString(new Date(now.getTime() + 30 * 86400000));
-
-  const pharmacyId = req.user.pharmacyId ?? 1;
 
   const [todayRes, weeklyRes, monthlyRes, totalMedRes, lowStockRes, expiringRes, expiredRes, invValueRes] =
     await Promise.all([
@@ -50,7 +59,8 @@ router.get("/dashboard/summary", requireAuth, subscriptionCheckMiddleware, requi
 });
 
 router.get("/dashboard/sales-chart", requireAuth, subscriptionCheckMiddleware, requirePermission("dashboard.view"), async (req: any, res): Promise<void> => {
-  const pharmacyId = req.user.pharmacyId ?? 1;
+  const pharmacyId = resolvePharmacyId(req, res);
+  if (pharmacyId === null) return;
 
   const result = await db.execute(sql`
     SELECT
@@ -71,7 +81,8 @@ router.get("/dashboard/sales-chart", requireAuth, subscriptionCheckMiddleware, r
 });
 
 router.get("/dashboard/top-medicines", requireAuth, subscriptionCheckMiddleware, requirePermission("dashboard.view"), async (req: any, res): Promise<void> => {
-  const pharmacyId = req.user.pharmacyId ?? 1;
+  const pharmacyId = resolvePharmacyId(req, res);
+  if (pharmacyId === null) return;
 
   const result = await db.execute(sql`
     SELECT
@@ -96,7 +107,8 @@ router.get("/dashboard/top-medicines", requireAuth, subscriptionCheckMiddleware,
 });
 
 router.get("/dashboard/expiry-alerts", requireAuth, subscriptionCheckMiddleware, requirePermission("dashboard.view"), async (req: any, res): Promise<void> => {
-  const pharmacyId = req.user.pharmacyId ?? 1;
+  const pharmacyId = resolvePharmacyId(req, res);
+  if (pharmacyId === null) return;
 
   const today = toDateString(new Date());
   const in30  = toDateString(new Date(Date.now() + 30 * 86400000));
@@ -130,7 +142,8 @@ router.get("/dashboard/expiry-alerts", requireAuth, subscriptionCheckMiddleware,
 });
 
 router.get("/dashboard/low-stock", requireAuth, subscriptionCheckMiddleware, requirePermission("dashboard.view"), async (req: any, res): Promise<void> => {
-  const pharmacyId = req.user.pharmacyId ?? 1;
+  const pharmacyId = resolvePharmacyId(req, res);
+  if (pharmacyId === null) return;
 
   const result = await db.execute(sql`
     SELECT id, name, quantity, reorder_level

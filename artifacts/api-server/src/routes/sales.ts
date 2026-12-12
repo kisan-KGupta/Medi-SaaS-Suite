@@ -54,9 +54,13 @@ router.get("/sales", requireAuth, subscriptionCheckMiddleware, requirePermission
   if (!q.success) { res.status(400).json({ error: q.error.message }); return; }
 
   const pharmacyId = req.user.pharmacyId;
-  const conditions: any[] = [];
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
 
-  if (!req.user.isSuperAdmin && pharmacyId) {
+  const conditions: any[] = [];
+  if (!req.user.isSuperAdmin) {
     conditions.push(eq(salesTable.pharmacyId, pharmacyId));
   }
 
@@ -83,81 +87,132 @@ router.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissio
   const activePharmacyId = pharmacyId ?? (req.body.pharmacyId || 1);
   const { items, ...saleData } = parsed.data;
 
-  // Calculate totals
-  let subtotal = 0;
-  let vatAmount = 0;
-  const saleItems: Array<{ medicineId: number; name: string; qty: number; price: number; discount: number; vatPct: number; total: number }> = [];
+  if (!items.length) {
+    res.status(400).json({ error: "At least one item is required" });
+    return;
+  }
 
+  // Validate numeric bounds on all items
   for (const item of items) {
-    // Tenant check on medicine item
-    const medConditions = [eq(medicinesTable.id, item.medicineId)];
-    if (!req.user.isSuperAdmin && activePharmacyId) {
-      medConditions.push(eq(medicinesTable.pharmacyId, activePharmacyId));
+    if (item.quantity <= 0 || item.unitPrice < 0 || (item.discount ?? 0) < 0 || (item.vatPercent ?? 0) < 0) {
+      res.status(400).json({ error: "Invalid quantity, price, discount, or VAT value" });
+      return;
     }
+  }
+  const discountAmount = Math.max(0, saleData.discountAmount ?? 0);
 
-    const [med] = await db.select().from(medicinesTable).where(and(...medConditions));
-    if (!med) { res.status(400).json({ error: `Medicine ${item.medicineId} not found in pharmacy inventory` }); return; }
-    if (med.quantity < item.quantity) { res.status(400).json({ error: `Insufficient stock for ${med.name}` }); return; }
-
-    const discount = item.discount ?? 0;
-    const vatPct = item.vatPercent ?? parseFloat(med.vatPercent);
-    const lineSubtotal = item.unitPrice * item.quantity - discount;
-    const lineVat = lineSubtotal * (vatPct / 100);
-    const lineTotal = lineSubtotal + lineVat;
-    subtotal += lineSubtotal;
-    vatAmount += lineVat;
-    saleItems.push({ medicineId: item.medicineId, name: med.name, qty: item.quantity, price: item.unitPrice, discount, vatPct, total: lineTotal });
+  // If customerId is provided, verify it belongs to activePharmacyId
+  if (saleData.customerId) {
+    const custConds = [eq(customersTable.id, saleData.customerId)];
+    if (!req.user.isSuperAdmin) {
+      custConds.push(eq(customersTable.pharmacyId, activePharmacyId));
+    }
+    const [cust] = await db.select({ id: customersTable.id }).from(customersTable).where(and(...custConds));
+    if (!cust) {
+      res.status(400).json({ error: "Customer not found in pharmacy" });
+      return;
+    }
   }
 
-  const discountAmount = saleData.discountAmount ?? 0;
-  const totalAmount = subtotal + vatAmount - discountAmount;
-  const paidAmount = saleData.paidAmount ?? totalAmount;
-  const isCredit = saleData.isCredit ?? false;
-  const today = new Date().toISOString().split("T")[0];
+  try {
+    const sale = await db.transaction(async (tx: any) => {
+      let subtotal = 0;
+      let vatAmount = 0;
+      const saleItems: Array<{ medicineId: number; name: string; qty: number; price: number; discount: number; vatPct: number; total: number }> = [];
 
-  const [sale] = await db.insert(salesTable).values({
-    pharmacyId: activePharmacyId,
-    billNumber: generateBillNumber(activePharmacyId),
-    customerId: saleData.customerId,
-    customerName: saleData.customerName,
-    customerPhone: saleData.customerPhone,
-    saleDate: today,
-    subtotal: subtotal.toFixed(2),
-    discountAmount: discountAmount.toFixed(2),
-    vatAmount: vatAmount.toFixed(2),
-    totalAmount: totalAmount.toFixed(2),
-    paidAmount: paidAmount.toFixed(2),
-    isCredit,
-  }).returning();
+      for (const item of items) {
+        const medConditions = [eq(medicinesTable.id, item.medicineId)];
+        if (!req.user.isSuperAdmin && activePharmacyId) {
+          medConditions.push(eq(medicinesTable.pharmacyId, activePharmacyId));
+        }
 
-  for (const si of saleItems) {
-    await db.insert(saleItemsTable).values({
-      saleId: sale.id,
-      medicineId: si.medicineId,
-      medicineName: si.name,
-      quantity: si.qty,
-      unitPrice: String(si.price),
-      discount: String(si.discount),
-      vatPercent: String(si.vatPct),
-      total: String(si.total),
+        const [med] = await tx.select().from(medicinesTable).where(and(...medConditions));
+        if (!med) { throw new Error(`BAD_REQUEST:Medicine ${item.medicineId} not found in pharmacy inventory`); }
+        if (med.quantity < item.quantity) { throw new Error(`BAD_REQUEST:Insufficient stock for ${med.name}`); }
+
+        const discount = Math.max(0, item.discount ?? 0);
+        const vatPct = item.vatPercent ?? parseFloat(med.vatPercent);
+        const lineSubtotal = Math.max(0, item.unitPrice * item.quantity - discount);
+        const lineVat = lineSubtotal * (vatPct / 100);
+        const lineTotal = lineSubtotal + lineVat;
+        subtotal += lineSubtotal;
+        vatAmount += lineVat;
+        saleItems.push({ medicineId: item.medicineId, name: med.name, qty: item.quantity, price: item.unitPrice, discount, vatPct, total: lineTotal });
+      }
+
+      const totalAmount = Math.max(0, subtotal + vatAmount - discountAmount);
+      const paidAmount = Math.max(0, saleData.paidAmount ?? totalAmount);
+      const isCredit = saleData.isCredit ?? false;
+      const today = new Date().toISOString().split("T")[0];
+
+      const [createdSale] = await tx.insert(salesTable).values({
+        pharmacyId: activePharmacyId,
+        billNumber: generateBillNumber(activePharmacyId),
+        customerId: saleData.customerId,
+        customerName: saleData.customerName,
+        customerPhone: saleData.customerPhone,
+        saleDate: today,
+        subtotal: subtotal.toFixed(2),
+        discountAmount: discountAmount.toFixed(2),
+        vatAmount: vatAmount.toFixed(2),
+        totalAmount: totalAmount.toFixed(2),
+        paidAmount: paidAmount.toFixed(2),
+        isCredit,
+      }).returning();
+
+      for (const si of saleItems) {
+        await tx.insert(saleItemsTable).values({
+          saleId: createdSale.id,
+          medicineId: si.medicineId,
+          medicineName: si.name,
+          quantity: si.qty,
+          unitPrice: String(si.price),
+          discount: String(si.discount),
+          vatPercent: String(si.vatPct),
+          total: String(si.total),
+        });
+        // Atomic stock decrement with tenant & stock guard
+        const decConds = [
+          eq(medicinesTable.id, si.medicineId),
+          sql`${medicinesTable.quantity} >= ${si.qty}`,
+        ];
+        if (!req.user.isSuperAdmin && activePharmacyId) {
+          decConds.push(eq(medicinesTable.pharmacyId, activePharmacyId));
+        }
+        const [decremented] = await tx.update(medicinesTable)
+          .set({ quantity: sql`${medicinesTable.quantity} - ${si.qty}` })
+          .where(and(...decConds))
+          .returning({ id: medicinesTable.id });
+        if (!decremented) {
+          throw new Error(`BAD_REQUEST:Insufficient stock for ${si.name}`);
+        }
+      }
+
+      // If credit sale, add to customer credit balance (tenant-scoped)
+      if (isCredit && saleData.customerId) {
+        const creditDue = totalAmount - paidAmount;
+        if (creditDue > 0) {
+          const custUpdateConds = [eq(customersTable.id, saleData.customerId)];
+          if (!req.user.isSuperAdmin && activePharmacyId) {
+            custUpdateConds.push(eq(customersTable.pharmacyId, activePharmacyId));
+          }
+          await tx.update(customersTable)
+            .set({ creditBalance: sql`${customersTable.creditBalance} + ${creditDue}` })
+            .where(and(...custUpdateConds));
+        }
+      }
+
+      return createdSale;
     });
-    // Decrement stock
-    await db.update(medicinesTable)
-      .set({ quantity: sql`${medicinesTable.quantity} - ${si.qty}` })
-      .where(eq(medicinesTable.id, si.medicineId));
-  }
 
-  // If credit sale, add to customer credit balance
-  if (isCredit && saleData.customerId) {
-    const creditDue = totalAmount - paidAmount;
-    if (creditDue > 0) {
-      await db.update(customersTable)
-        .set({ creditBalance: sql`${customersTable.creditBalance} + ${creditDue}` })
-        .where(eq(customersTable.id, saleData.customerId));
+    res.status(201).json(await enrichSale(sale));
+  } catch (err: any) {
+    if (typeof err?.message === "string" && err.message.startsWith("BAD_REQUEST:")) {
+      res.status(400).json({ error: err.message.slice("BAD_REQUEST:".length) });
+      return;
     }
+    throw err;
   }
-
-  res.status(201).json(await enrichSale(sale));
 });
 
 router.get("/sales/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("sale.view"), async (req: any, res): Promise<void> => {

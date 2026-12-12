@@ -66,6 +66,10 @@ router.get("/medicines", requireAuth, subscriptionCheckMiddleware, requirePermis
   if (!q.success) { res.status(400).json({ error: q.error.message }); return; }
 
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
   const conditions: any[] = [];
 
   // Strictly enforce tenant scope if not superadmin

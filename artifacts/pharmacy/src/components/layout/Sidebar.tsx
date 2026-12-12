@@ -128,7 +128,11 @@ export function Sidebar({ open, onClose, hidden = false, onToggleHide }: Sidebar
                   onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
                 />
               ) : (
-                <Stethoscope className="h-4 w-4 text-teal-400" />
+                <img
+                  src="/logo-icon.png"
+                  alt={pharmacyName}
+                  className="w-8 h-8 object-contain rounded-lg"
+                />
               )}
             </div>
             <div className="overflow-hidden">

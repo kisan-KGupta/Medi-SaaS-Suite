@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Stethoscope, ArrowRight, Menu, X } from "lucide-react";
+import { ArrowRight, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -22,15 +22,11 @@ export function PublicNavbar() {
         <div className="flex items-center gap-2">
           <Link href="/">
             <div className="flex items-center gap-2.5 cursor-pointer">
-              <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-md shadow-primary/20">
-                <Stethoscope className="h-5 w-5" />
-              </div>
-              <div>
-                <span className="text-xl font-bold tracking-tight text-foreground">Medi-SaaS</span>
-                <span className="ml-1.5 text-xs font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                  Cloud POS
-                </span>
-              </div>
+              <img
+                src="/logo-wordmark.png"
+                alt="Pharmora — Pharmacy SaaS ERP"
+                className="h-9 sm:h-10 w-auto object-contain"
+              />
             </div>
           </Link>
         </div>

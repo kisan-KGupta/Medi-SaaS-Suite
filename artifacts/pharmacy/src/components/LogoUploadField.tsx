@@ -16,12 +16,8 @@ function resizeImageToDataUrl(file: File, maxSize = 512): Promise<string> {
     reader.onerror = () => reject(new Error("Failed to read image file"));
     reader.onload = () => {
       const result = reader.result as string;
-      if (file.type === "image/svg+xml") {
-        resolve(result);
-        return;
-      }
       const img = new Image();
-      img.onerror = () => resolve(result);
+      img.onerror = () => reject(new Error("Invalid image"));
       img.onload = () => {
         const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
         const width = Math.round(img.width * scale);
@@ -43,11 +39,13 @@ function resizeImageToDataUrl(file: File, maxSize = 512): Promise<string> {
   });
 }
 
+const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
 export function LogoUploadField({
   value,
   onChange,
   label = "Pharmacy Logo",
-  helperText = "Upload a PNG, JPG, WEBP, or SVG photo (max 2MB) for receipts and headers.",
+  helperText = "Upload a PNG, JPG, or WEBP photo (max 2MB) for receipts and headers.",
 }: LogoUploadFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
@@ -55,11 +53,11 @@ export function LogoUploadField({
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
       toast({
         variant: "destructive",
         title: "Invalid file",
-        description: "Please select an image file (PNG, JPG, WEBP, or SVG).",
+        description: "Please select a PNG, JPG, or WEBP image file.",
       });
       return;
     }
@@ -89,7 +87,7 @@ export function LogoUploadField({
       <input
         ref={inputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+        accept="image/png,image/jpeg,image/webp"
         className="hidden"
         onChange={(e) => {
           handleFile(e.target.files?.[0]);

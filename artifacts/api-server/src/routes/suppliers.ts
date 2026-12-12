@@ -29,6 +29,10 @@ function formatSupplier(row: typeof suppliersTable.$inferSelect) {
 
 router.get("/suppliers", requireAuth, subscriptionCheckMiddleware, requirePermission("supplier.view"), async (req: any, res): Promise<void> => {
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
   const conditions: any[] = [];
 
   if (!req.user.isSuperAdmin && pharmacyId) {

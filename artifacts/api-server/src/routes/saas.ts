@@ -11,8 +11,24 @@ import {
   rolePermissionsTable
 } from "@workspace/db";
 import { requireAuth, hashPassword } from "./auth";
+import { requirePermission } from "../middlewares/rbac";
+import { subscriptionCheckMiddleware } from "../middlewares/subscription";
 
 const router: IRouter = Router();
+
+function parsePositiveInt(val: string): number | null {
+  const n = Number(val);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function isValidLogoUrl(logo: unknown): boolean {
+  if (logo === null || logo === "") return true;
+  if (typeof logo !== "string") return false;
+  if (logo.length > 2 * 1024 * 1024) return false;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(logo)) return true;
+  if (/^https?:\/\//i.test(logo)) return true;
+  return false;
+}
 
 // GET /api/pharmacy/settings - Fetch active pharmacy settings
 router.get("/pharmacy/settings", requireAuth, async (req: any, res): Promise<void> => {
@@ -36,12 +52,22 @@ router.get("/pharmacy/settings", requireAuth, async (req: any, res): Promise<voi
 });
 
 // PATCH /api/pharmacy/settings - Update active pharmacy settings
-router.patch("/pharmacy/settings", requireAuth, async (req: any, res): Promise<void> => {
-  const pharmacyId = req.pharmacyId ?? 1;
+router.patch("/pharmacy/settings", requireAuth, subscriptionCheckMiddleware, requirePermission("settings.update"), async (req: any, res): Promise<void> => {
+  const pharmacyId = req.pharmacyId;
+  if (!pharmacyId && !req.user.isSuperAdmin) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
+  const targetPharmacyId = pharmacyId ?? 1;
 
   const { name, logo, address, phone, email } = req.body;
+  if (logo !== undefined && !isValidLogoUrl(logo)) {
+    res.status(400).json({ error: "Invalid logo format. Only PNG, JPG, WEBP data URLs or HTTP(S) URLs are allowed." });
+    return;
+  }
+
   const updateFields: Record<string, any> = {};
-  if (name !== undefined) updateFields.name = name;
+  if (name !== undefined) updateFields.name = String(name).trim();
   if (logo !== undefined) updateFields.logo = logo;
   if (address !== undefined) updateFields.address = address;
   if (phone !== undefined) updateFields.phone = phone;
@@ -49,7 +75,7 @@ router.patch("/pharmacy/settings", requireAuth, async (req: any, res): Promise<v
 
   let [updated] = await db.update(pharmaciesTable)
     .set(updateFields)
-    .where(eq(pharmaciesTable.id, pharmacyId))
+    .where(eq(pharmaciesTable.id, targetPharmacyId))
     .returning();
 
   if (!updated) {
@@ -198,11 +224,17 @@ router.post("/saas/pharmacies", requireAuth, requireSuperAdmin, async (req, res)
 
 // PATCH /api/saas/pharmacies/:id - Update Pharmacy Details (Name, Logo, Address, Phone, Email)
 router.patch("/saas/pharmacies/:id", requireAuth, requireSuperAdmin, async (req, res): Promise<void> => {
-  const pharmacyId = parseInt(req.params.id);
+  const pharmacyId = parsePositiveInt(req.params.id);
+  if (!pharmacyId) { res.status(400).json({ error: "Invalid pharmacy ID" }); return; }
   const { name, logo, address, phone, email } = req.body;
 
+  if (logo !== undefined && !isValidLogoUrl(logo)) {
+    res.status(400).json({ error: "Invalid logo format. Only PNG, JPG, WEBP data URLs or HTTP(S) URLs are allowed." });
+    return;
+  }
+
   const updateFields: Record<string, any> = {};
-  if (name !== undefined) updateFields.name = name;
+  if (name !== undefined) updateFields.name = String(name).trim();
   if (logo !== undefined) updateFields.logo = logo;
   if (address !== undefined) updateFields.address = address;
   if (phone !== undefined) updateFields.phone = phone;
@@ -228,7 +260,8 @@ router.patch("/saas/pharmacies/:id", requireAuth, requireSuperAdmin, async (req,
 
 // PATCH /api/saas/pharmacies/:id/status - Update Pharmacy Status (Activate / Suspend)
 router.patch("/saas/pharmacies/:id/status", requireAuth, requireSuperAdmin, async (req, res): Promise<void> => {
-  const pharmacyId = parseInt(req.params.id);
+  const pharmacyId = parsePositiveInt(req.params.id);
+  if (!pharmacyId) { res.status(400).json({ error: "Invalid pharmacy ID" }); return; }
   const { status } = req.body;
 
   if (!["ACTIVE", "SUSPENDED", "INACTIVE"].includes(status)) {

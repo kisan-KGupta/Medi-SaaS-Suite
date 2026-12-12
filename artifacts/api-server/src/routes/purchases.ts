@@ -42,9 +42,13 @@ async function enrichPurchase(row: typeof purchasesTable.$inferSelect) {
 
 router.get("/purchases", requireAuth, subscriptionCheckMiddleware, requirePermission("purchase.view"), async (req: any, res): Promise<void> => {
   const pharmacyId = req.user.pharmacyId;
-  const conditions: any[] = [];
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
 
-  if (!req.user.isSuperAdmin && pharmacyId) {
+  const conditions: any[] = [];
+  if (!req.user.isSuperAdmin) {
     conditions.push(eq(purchasesTable.pharmacyId, pharmacyId));
   }
 
@@ -68,47 +72,95 @@ router.post("/purchases", requireAuth, subscriptionCheckMiddleware, requirePermi
   const activePharmacyId = pharmacyId ?? (req.body.pharmacyId || 1);
   const { items, ...purchaseData } = parsed.data;
 
+  if (!items.length) {
+    res.status(400).json({ error: "At least one purchase item is required" });
+    return;
+  }
+
+  // Verify supplier belongs to active pharmacy tenant
+  const supplierConds = [eq(suppliersTable.id, purchaseData.supplierId)];
+  if (!req.user.isSuperAdmin) {
+    supplierConds.push(eq(suppliersTable.pharmacyId, activePharmacyId));
+  }
+  const [supplier] = await db.select().from(suppliersTable).where(and(...supplierConds));
+  if (!supplier) {
+    res.status(404).json({ error: "Supplier not found in pharmacy" });
+    return;
+  }
+
   let totalAmount = 0;
   for (const item of items) {
+    if (item.quantity <= 0 || item.purchasePrice < 0) {
+      res.status(400).json({ error: "Invalid item quantity or purchase price" });
+      return;
+    }
     totalAmount += item.purchasePrice * item.quantity;
   }
 
   const today = new Date().toISOString().split("T")[0];
 
-  const [purchase] = await db.insert(purchasesTable).values({
-    pharmacyId: activePharmacyId,
-    supplierId: purchaseData.supplierId,
-    invoiceNumber: purchaseData.invoiceNumber,
-    purchaseDate: today,
-    totalAmount: totalAmount.toFixed(2),
-  }).returning();
+  try {
+    const purchase = await db.transaction(async (tx: any) => {
+      // Verify every medicine belongs to active pharmacy tenant before inserting
+      const resolvedItems: Array<{ item: typeof items[number]; medicineName: string }> = [];
+      for (const item of items) {
+        const medConds = [eq(medicinesTable.id, item.medicineId)];
+        if (!req.user.isSuperAdmin) {
+          medConds.push(eq(medicinesTable.pharmacyId, activePharmacyId));
+        }
+        const [med] = await tx.select({ id: medicinesTable.id, name: medicinesTable.name }).from(medicinesTable).where(and(...medConds));
+        if (!med) {
+          throw new Error(`MEDICINE_NOT_FOUND:${item.medicineId}`);
+        }
+        resolvedItems.push({ item, medicineName: (item as any).medicineName || med.name });
+      }
 
-  for (const item of items) {
-    const [med] = await db.select({ name: medicinesTable.name }).from(medicinesTable).where(eq(medicinesTable.id, item.medicineId));
-    const medicineName = (item as any).medicineName || med?.name || "Medicine";
+      const [created] = await tx.insert(purchasesTable).values({
+        pharmacyId: activePharmacyId,
+        supplierId: purchaseData.supplierId,
+        invoiceNumber: purchaseData.invoiceNumber,
+        purchaseDate: today,
+        totalAmount: totalAmount.toFixed(2),
+      }).returning();
 
-    await db.insert(purchaseItemsTable).values({
-      purchaseId: purchase.id,
-      medicineId: item.medicineId,
-      medicineName,
-      quantity: item.quantity,
-      purchasePrice: String(item.purchasePrice),
-      batchNumber: item.batchNumber,
-      expiryDate: item.expiryDate,
+      for (const { item, medicineName } of resolvedItems) {
+        await tx.insert(purchaseItemsTable).values({
+          purchaseId: created.id,
+          medicineId: item.medicineId,
+          medicineName,
+          quantity: item.quantity,
+          purchasePrice: String(item.purchasePrice),
+          batchNumber: item.batchNumber,
+          expiryDate: item.expiryDate,
+        });
+
+        // Auto-increment stock in medicine table scoped by pharmacyId
+        const updateConds = [eq(medicinesTable.id, item.medicineId)];
+        if (!req.user.isSuperAdmin) {
+          updateConds.push(eq(medicinesTable.pharmacyId, activePharmacyId));
+        }
+        await tx.update(medicinesTable)
+          .set({
+            quantity: sql`${medicinesTable.quantity} + ${item.quantity}`,
+            batchNumber: item.batchNumber,
+            expiryDate: item.expiryDate,
+            purchasePrice: String(item.purchasePrice),
+          })
+          .where(and(...updateConds));
+      }
+
+      return created;
     });
 
-    // Auto-increment stock in medicine table
-    await db.update(medicinesTable)
-      .set({
-        quantity: sql`${medicinesTable.quantity} + ${item.quantity}`,
-        batchNumber: item.batchNumber,
-        expiryDate: item.expiryDate,
-        purchasePrice: String(item.purchasePrice),
-      })
-      .where(eq(medicinesTable.id, item.medicineId));
+    res.status(201).json(await enrichPurchase(purchase));
+  } catch (err: any) {
+    if (typeof err?.message === "string" && err.message.startsWith("MEDICINE_NOT_FOUND:")) {
+      const medId = err.message.split(":")[1];
+      res.status(400).json({ error: `Medicine ${medId} not found in pharmacy inventory` });
+      return;
+    }
+    throw err;
   }
-
-  res.status(201).json(await enrichPurchase(purchase));
 });
 
 router.get("/purchases/:id", requireAuth, subscriptionCheckMiddleware, requirePermission("purchase.view"), async (req: any, res): Promise<void> => {

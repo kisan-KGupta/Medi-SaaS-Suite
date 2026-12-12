@@ -5,6 +5,21 @@ import router from "./routes";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
+app.set("trust proxy", 1);
+
+// ─── Security Headers (OWASP A05) ────────────────────────────────────────────
+app.disable("x-powered-by");
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("X-XSS-Protection", "0");
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  next();
+});
 
 // ─── CORS ────────────────────────────────────────────────────────────────────
 // Allow localhost dev servers + any Vercel deployment of this project
@@ -53,8 +68,8 @@ app.use(
     },
   }),
 );
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ limit: "50mb", extended: true }));
+app.use(express.json({ limit: "5mb" }));
+app.use(express.urlencoded({ limit: "5mb", extended: true }));
 
 // ─── Health check endpoints (for Railway / monitoring) ────────────────────────
 app.get("/", (_req, res) => {
@@ -78,7 +93,11 @@ app.use("/api", router);
 // Global Error Handler - Return JSON instead of HTML on error (e.g. 413, 500)
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const status = err.status || err.statusCode || 500;
-  const message = err.message || "Internal Server Error";
+  const isProd = process.env.NODE_ENV === "production";
+  if (status >= 500) {
+    logger.error({ err }, "Unhandled server error");
+  }
+  const message = status >= 500 && isProd ? "Internal Server Error" : (err.message || "Internal Server Error");
   res.status(status).json({ error: message });
 });
 

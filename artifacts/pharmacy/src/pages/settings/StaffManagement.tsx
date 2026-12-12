@@ -244,8 +244,8 @@ export default function StaffManagement() {
       </div>
 
       {/* Staff Table */}
-      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
-        <table className="w-full text-left text-sm">
+      <div className="bg-card border border-border rounded-xl overflow-x-auto shadow-sm">
+        <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-muted/50 font-semibold text-muted-foreground border-b border-border">
             <tr>
               <th className="p-3.5">Staff Name</th>
@@ -357,7 +357,7 @@ export default function StaffManagement() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-foreground">Assigned Role</label>
                 <select

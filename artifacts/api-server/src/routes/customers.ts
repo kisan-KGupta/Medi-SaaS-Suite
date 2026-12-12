@@ -34,6 +34,10 @@ router.get("/customers", requireAuth, subscriptionCheckMiddleware, requirePermis
   if (!q.success) { res.status(400).json({ error: q.error.message }); return; }
 
   const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
   const conditions: any[] = [];
 
   if (!req.user.isSuperAdmin && pharmacyId) {
@@ -118,6 +122,10 @@ router.post("/customers/:id/payment", requireAuth, subscriptionCheckMiddleware, 
   if (!cust) { res.status(404).json({ error: "Customer not found" }); return; }
 
   const amount = parsed.data.amount;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    res.status(400).json({ error: "Payment amount must be greater than zero" });
+    return;
+  }
   await db.update(customersTable)
     .set({ creditBalance: sql`GREATEST(0, ${customersTable.creditBalance} - ${amount})` })
     .where(and(...conditions));

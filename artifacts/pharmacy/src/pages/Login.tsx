@@ -52,10 +52,12 @@ export default function Login() {
         <div className="flex items-center justify-between">
           <Link href="/">
             <div className="flex items-center gap-3 cursor-pointer">
-              <div className="w-10 h-10 bg-white/15 rounded-xl flex items-center justify-center backdrop-blur-sm border border-white/10">
-                <Stethoscope className="w-5 h-5 text-white" />
-              </div>
-              <span className="text-white font-bold text-xl tracking-tight">Medi-SaaS</span>
+              <img
+                src="/logo-icon.png"
+                alt="Pharmora"
+                className="w-10 h-10 object-contain rounded-xl shadow-sm"
+              />
+              <span className="text-white font-bold text-xl tracking-tight">Pharmora</span>
             </div>
           </Link>
           <span className="text-xs font-semibold px-3 py-1 rounded-full bg-white/10 text-white/85 border border-white/15">
@@ -98,10 +100,12 @@ export default function Login() {
         <div className="w-full max-w-sm space-y-6">
           {/* Mobile logo */}
           <div className="lg:hidden flex items-center gap-3 justify-center">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-primary">
-              <Stethoscope className="w-5 h-5 text-primary-foreground" />
-            </div>
-            <span className="text-primary font-bold text-xl">Medi-SaaS</span>
+            <img
+              src="/logo-icon.png"
+              alt="Pharmora"
+              className="w-10 h-10 object-contain rounded-xl"
+            />
+            <span className="text-primary font-bold text-xl">Pharmora</span>
           </div>
 
           <div>

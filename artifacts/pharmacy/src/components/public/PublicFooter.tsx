@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { Stethoscope, Shield, CheckCircle2, Heart } from "lucide-react";
+import { Shield, CheckCircle2, Heart } from "lucide-react";
 
 export function PublicFooter() {
   return (
@@ -8,10 +8,11 @@ export function PublicFooter() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           <div className="md:col-span-1 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
-                <Stethoscope className="h-5 w-5" />
-              </div>
-              <span className="text-xl font-bold text-foreground tracking-tight">Medi-SaaS</span>
+              <img
+                src="/logo-wordmark.png"
+                alt="Pharmora — Pharmacy SaaS ERP"
+                className="h-9 w-auto object-contain"
+              />
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
               Cloud-based Pharmacy Management & Multi-tenant POS Suite. Streamline billing, inventory, sales, staff roles, and analytics from anywhere.
