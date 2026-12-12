@@ -17,7 +17,8 @@ function resolveApiUrl(): string {
   // so keeping it here would produce `/api/api/auth/login`.
   const normalized = configured.replace(/\/+$/, "").replace(/\/api$/, "");
 
-  if (/^https?:\/\//i.test(normalized)) {
+  // Ignore the decommissioned Railway URL if still configured in Vercel env vars
+  if (/^https?:\/\//i.test(normalized) && !/medi-saas-suite-production\.up\.railway\.app/i.test(normalized)) {
     return normalized;
   }
 
