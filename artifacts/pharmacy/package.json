@@ -75,6 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "motion": "^15.0.1"
   }
 }

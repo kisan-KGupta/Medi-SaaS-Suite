@@ -119,6 +119,28 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
     `,
     },
   });
+
+  // Also emit a self-contained ESM bundle for Vercel Serverless (`artifacts/pharmacy/api/index.mjs`)
+  const vercelApiOut = path.resolve(artifactDir, "../pharmacy/api/index.mjs");
+  await esbuild({
+    entryPoints: [path.resolve(artifactDir, "src/app.ts")],
+    platform: "node",
+    bundle: true,
+    format: "esm",
+    outfile: vercelApiOut,
+    logLevel: "info",
+    external: ["@electric-sql/pglite", "pg-native"],
+    banner: {
+      js: `import { createRequire as __bannerCrReq } from 'node:module';
+import __bannerPath from 'node:path';
+import __bannerUrl from 'node:url';
+
+globalThis.require = __bannerCrReq(import.meta.url);
+globalThis.__filename = __bannerUrl.fileURLToPath(import.meta.url);
+globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
+    `,
+    },
+  });
 }
 
 buildAll().catch((err) => {

@@ -321,6 +321,9 @@ importers:
 
   artifacts/pharmacy:
     dependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.5.8
+        version: 0.5.8
       motion:
         specifier: ^15.0.1
         version: 15.0.1(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
