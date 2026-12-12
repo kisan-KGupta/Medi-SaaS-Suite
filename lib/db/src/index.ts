@@ -11,6 +11,9 @@ function resolvePgliteDataDir(): string {
   if (process.env.PGLITE_DATA_DIR) {
     return path.resolve(process.env.PGLITE_DATA_DIR);
   }
+  if (process.env.VERCEL) {
+    return "/tmp/.pglite-data";
+  }
   let dir = process.cwd();
   while (true) {
     if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) {
