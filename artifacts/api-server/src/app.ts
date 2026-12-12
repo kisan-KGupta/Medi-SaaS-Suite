@@ -3,6 +3,7 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { dbReady } from "@workspace/db";
 
 const app: Express = express();
 app.set("trust proxy", 1);
@@ -88,7 +89,10 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.use("/api", router);
+app.use("/api", async (_req, _res, next) => {
+  await dbReady;
+  next();
+}, router);
 
 // Global Error Handler - Return JSON instead of HTML on error (e.g. 413, 500)
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

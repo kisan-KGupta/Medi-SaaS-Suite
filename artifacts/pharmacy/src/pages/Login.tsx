@@ -38,7 +38,7 @@ export default function Login() {
         toast({
           variant: "destructive",
           title: "Login Failed",
-          description: err?.data?.error ?? "Please check your credentials.",
+          description: err?.data?.error ?? err?.message ?? "Please check your credentials.",
         });
       }
     });

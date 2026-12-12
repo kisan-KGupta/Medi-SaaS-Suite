@@ -30,6 +30,7 @@ const { Pool } = pg;
 
 export let db: any;
 export let pool: any = null;
+export let dbReady: Promise<void>;
 
 if (process.env.DATABASE_URL) {
   const noSsl =
@@ -48,7 +49,7 @@ if (process.env.DATABASE_URL) {
   });
 
   db = drizzlePg(pool, { schema });
-  initPostgresSchema(pool)
+  dbReady = initPostgresSchema(pool)
     .then(() => seedData())
     .catch((err) => {
       console.error("Failed to auto-init Postgres schema:", err);
@@ -56,19 +57,16 @@ if (process.env.DATABASE_URL) {
 } else {
   const dataDir = resolvePgliteDataDir();
   console.log(`ℹ️ DATABASE_URL not set — Initializing persistent PGLite at ${dataDir}...`);
-  Promise.all([
+  dbReady = Promise.all([
     import("@electric-sql/pglite"),
     import("drizzle-orm/pglite")
-  ]).then(([{ PGlite }, { drizzle: drizzlePglite }]) => {
+  ]).then(async ([{ PGlite }, { drizzle: drizzlePglite }]) => {
     const pglite = new PGlite(dataDir);
     db = drizzlePglite({ client: pglite, schema });
-    initPgliteSchema(pglite)
-      .then(() => seedData())
-      .catch((err) => {
-        console.error("Failed to initialize PGLite schema:", err);
-      });
+    await initPgliteSchema(pglite);
+    await seedData();
   }).catch((err) => {
-    console.error("Failed to load PGLite:", err);
+    console.error("Failed to initialize PGLite:", err);
   });
 }
 
