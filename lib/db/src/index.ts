@@ -291,6 +291,22 @@ export async function initPgliteSchema(pglite: PGlite) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS pharmacy_requests (
+      id SERIAL PRIMARY KEY,
+      pharmacy_name TEXT NOT NULL,
+      owner_name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      phone TEXT,
+      address TEXT,
+      plan_id TEXT NOT NULL DEFAULT 'professional',
+      notes TEXT,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      pharmacy_id INTEGER REFERENCES pharmacies(id) ON DELETE SET NULL,
+      generated_username TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      reviewed_at TIMESTAMPTZ
+    );
+
     CREATE TABLE IF NOT EXISTS stock_movements (
       id SERIAL PRIMARY KEY,
       pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
@@ -515,6 +531,21 @@ export async function initPostgresSchema(poolClient: any) {
         expires_at TIMESTAMPTZ NOT NULL,
         used_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS pharmacy_requests (
+        id SERIAL PRIMARY KEY,
+        pharmacy_name TEXT NOT NULL,
+        owner_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT,
+        address TEXT,
+        plan_id TEXT NOT NULL DEFAULT 'professional',
+        notes TEXT,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        pharmacy_id INTEGER REFERENCES pharmacies(id) ON DELETE SET NULL,
+        generated_username TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        reviewed_at TIMESTAMPTZ
       );
       CREATE TABLE IF NOT EXISTS stock_movements (
         id SERIAL PRIMARY KEY,
