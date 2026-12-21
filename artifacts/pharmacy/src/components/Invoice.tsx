@@ -133,7 +133,7 @@ export default function Invoice({ data, onClose }: InvoiceProps) {
             <div className="invoice-header text-center border-b-2 border-teal-600 pb-3 mb-4">
               <div className="pharmacy-name text-xl sm:text-2xl font-extrabold text-teal-600 tracking-tight">{pharmacyName}</div>
               <div className="pharmacy-sub text-xs text-gray-500 mt-1">
-                Powered by Medi-SaaS Cloud POS
+                Powered by AushadhiOS Cloud ERP
               </div>
             </div>
 

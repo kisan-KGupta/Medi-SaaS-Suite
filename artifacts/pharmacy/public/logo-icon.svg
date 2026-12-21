@@ -1,0 +1,9 @@
+<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="180" height="180" rx="40" fill="#0F766E"/>
+  <rect x="6" y="6" width="168" height="168" rx="34" stroke="#2DD4BF" stroke-opacity="0.22" stroke-width="2"/>
+  <!-- Clean Medical Cross -->
+  <path d="M74 38C74 34.6863 76.6863 32 80 32H100C103.314 32 106 34.6863 106 38V74H142C145.314 74 148 76.6863 148 80V100C148 103.314 145.314 106 142 106H106V142C106 145.314 103.314 148 100 148H80C76.6863 148 74 145.314 74 142V106H38C34.6863 106 32 103.314 32 100V80C32 76.6863 34.6863 74 38 74H74V38Z" fill="#FFFFFF"/>
+  <!-- Subtle Aushadhi Leaf + OS Pulse Accent in Center -->
+  <path d="M62 118C62 96 79 78 103 78C106 78 110 78.5 113 79.5C110 99 95 118 71 118H62Z" fill="#0F766E" fill-opacity="0.14"/>
+  <path d="M58 92H74L82 76L94 106L104 86L110 92H122" stroke="#0D9488" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

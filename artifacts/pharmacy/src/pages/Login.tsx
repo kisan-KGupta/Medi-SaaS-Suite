@@ -53,11 +53,11 @@ export default function Login() {
           <Link href="/">
             <div className="flex items-center gap-3 cursor-pointer">
               <img
-                src="/logo-icon.png"
-                alt="Pharmora"
+                src="/logo-icon.svg"
+                alt="AushadhiOS"
                 className="w-10 h-10 object-contain rounded-xl shadow-sm"
               />
-              <span className="text-white font-bold text-xl tracking-tight">Pharmora</span>
+              <span className="text-white font-bold text-xl tracking-tight">AushadhiOS</span>
             </div>
           </Link>
           <span className="text-xs font-semibold px-3 py-1 rounded-full bg-white/10 text-white/85 border border-white/15">
@@ -101,11 +101,11 @@ export default function Login() {
           {/* Mobile logo */}
           <div className="lg:hidden flex items-center gap-3 justify-center">
             <img
-              src="/logo-icon.png"
-              alt="Pharmora"
+              src="/logo-icon.svg"
+              alt="AushadhiOS"
               className="w-10 h-10 object-contain rounded-xl"
             />
-            <span className="text-primary font-bold text-xl">Pharmora</span>
+            <span className="text-primary font-bold text-xl">AushadhiOS</span>
           </div>
 
           <div>

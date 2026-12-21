@@ -8,3 +8,5 @@ export * from "./medicines";
 export * from "./customers";
 export * from "./purchases";
 export * from "./sales";
+export * from "./audit_logs";
+export * from "./stock_movements";

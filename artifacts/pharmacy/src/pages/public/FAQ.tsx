@@ -8,12 +8,12 @@ import { HelpCircle, ArrowRight } from "lucide-react";
 export default function FAQ() {
   const faqs = [
     {
-      q: "Is Medi-SaaS cloud-based or offline?",
-      a: "Medi-SaaS is 100% cloud-based. You can securely log in from any web browser on desktop, tablet, or laptop. No local software installation or database setup is required."
+      q: "Is AushadhiOS cloud-based or offline?",
+      a: "AushadhiOS is 100% cloud-based. You can securely log in from any web browser on desktop, tablet, or laptop. No local software installation or database setup is required."
     },
     {
       q: "Can multiple staff members use the software at the same time?",
-      a: "Yes! Medi-SaaS supports concurrent multi-staff usage. Your pharmacy admin can create custom accounts for pharmacists, cashiers, and inventory managers with role-based permissions."
+      a: "Yes! AushadhiOS supports concurrent multi-staff usage. Your pharmacy admin can create custom accounts for pharmacists, cashiers, and inventory managers with role-based permissions."
     },
     {
       q: "Can I create custom staff roles and restrict permissions?",
@@ -50,7 +50,7 @@ export default function FAQ() {
             Frequently Asked Questions
           </h1>
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Everything you need to know about Medi-SaaS features, multi-tenant security, and subscriptions.
+            Everything you need to know about AushadhiOS features, multi-tenant security, and subscriptions.
           </p>
         </div>
       </section>

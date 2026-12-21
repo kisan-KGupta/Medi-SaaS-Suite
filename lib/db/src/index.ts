@@ -238,7 +238,7 @@ export async function initPgliteSchema(pglite: PGlite) {
 
     CREATE TABLE IF NOT EXISTS sales (
       id SERIAL PRIMARY KEY,
-      pharmacy_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+      pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
       bill_number TEXT NOT NULL,
       customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
       customer_name TEXT,
@@ -250,8 +250,13 @@ export async function initPgliteSchema(pglite: PGlite) {
       total_amount NUMERIC(12, 2) NOT NULL,
       paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
       is_credit BOOLEAN NOT NULL DEFAULT FALSE,
+      payment_method TEXT NOT NULL DEFAULT 'CASH',
+      status TEXT NOT NULL DEFAULT 'COMPLETED',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'CASH';
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'COMPLETED';
 
     CREATE TABLE IF NOT EXISTS sale_items (
       id SERIAL PRIMARY KEY,
@@ -264,6 +269,51 @@ export async function initPgliteSchema(pglite: PGlite) {
       vat_percent NUMERIC(5, 2) NOT NULL DEFAULT 0,
       total NUMERIC(12, 2) NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id SERIAL PRIMARY KEY,
+      pharmacy_id INTEGER REFERENCES pharmacies(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT,
+      details TEXT,
+      ip_address TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_movements (
+      id SERIAL PRIMARY KEY,
+      pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+      medicine_id INTEGER NOT NULL REFERENCES medicines(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      type TEXT NOT NULL,
+      quantity_delta INTEGER NOT NULL,
+      previous_quantity INTEGER NOT NULL,
+      new_quantity INTEGER NOT NULL,
+      reference_type TEXT,
+      reference_id INTEGER,
+      reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_id ON medicines(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_medicines_expiry_date ON medicines(pharmacy_id, expiry_date);
+    CREATE INDEX IF NOT EXISTS idx_sales_pharmacy_date ON sales(pharmacy_id, sale_date);
+    CREATE INDEX IF NOT EXISTS idx_purchases_pharmacy_id ON purchases(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_customers_pharmacy_id ON customers(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_suppliers_pharmacy_id ON suppliers(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_pharmacy_created ON audit_logs(pharmacy_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_pharmacy_med ON stock_movements(pharmacy_id, medicine_id);
   `);
   console.log("✓ PGLite schema initialized");
 }
@@ -430,8 +480,12 @@ export async function initPostgresSchema(poolClient: any) {
         total_amount NUMERIC(12, 2) NOT NULL,
         paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
         is_credit BOOLEAN NOT NULL DEFAULT FALSE,
+        payment_method TEXT NOT NULL DEFAULT 'CASH',
+        status TEXT NOT NULL DEFAULT 'COMPLETED',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'CASH';
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'COMPLETED';
       CREATE TABLE IF NOT EXISTS sale_items (
         id SERIAL PRIMARY KEY,
         sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
@@ -443,6 +497,47 @@ export async function initPostgresSchema(poolClient: any) {
         vat_percent NUMERIC(5, 2) NOT NULL DEFAULT 0,
         total NUMERIC(12, 2) NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id SERIAL PRIMARY KEY,
+        pharmacy_id INTEGER REFERENCES pharmacies(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        action TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT,
+        details TEXT,
+        ip_address TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TIMESTAMPTZ NOT NULL,
+        used_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS stock_movements (
+        id SERIAL PRIMARY KEY,
+        pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+        medicine_id INTEGER NOT NULL REFERENCES medicines(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        type TEXT NOT NULL,
+        quantity_delta INTEGER NOT NULL,
+        previous_quantity INTEGER NOT NULL,
+        new_quantity INTEGER NOT NULL,
+        reference_type TEXT,
+        reference_id INTEGER,
+        reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_id ON medicines(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_medicines_expiry_date ON medicines(pharmacy_id, expiry_date);
+      CREATE INDEX IF NOT EXISTS idx_sales_pharmacy_date ON sales(pharmacy_id, sale_date);
+      CREATE INDEX IF NOT EXISTS idx_purchases_pharmacy_id ON purchases(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_customers_pharmacy_id ON customers(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_suppliers_pharmacy_id ON suppliers(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_pharmacy_created ON audit_logs(pharmacy_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_stock_movements_pharmacy_med ON stock_movements(pharmacy_id, medicine_id);
     `);
     console.log("✓ Postgres schema initialized");
   } catch (err: any) {
@@ -450,21 +545,9 @@ export async function initPostgresSchema(poolClient: any) {
   }
 }
 
-async function seedData() {
-  const {
-    pharmaciesTable,
-    rolesTable,
-    permissionsTable,
-    rolePermissionsTable,
-    plansTable,
-    subscriptionsTable,
-    usersTable,
-    categoriesTable,
-    suppliersTable,
-    medicinesTable
-  } = schema;
+export async function ensureSystemCatalog(): Promise<Map<string, number>> {
+  const { permissionsTable, plansTable } = schema;
 
-  // 1. Seed Permissions
   const permissionsData = [
     { key: "dashboard.view", name: "View Dashboard", module: "dashboard", description: "Access dashboard stats and sales analytics" },
     { key: "medicine.view", name: "View Medicines", module: "medicines", description: "View medicine list and details" },
@@ -484,6 +567,8 @@ async function seedData() {
     { key: "customer.update", name: "Update Customer", module: "customers", description: "Edit customer details and record payments" },
     { key: "supplier.view", name: "View Suppliers", module: "suppliers", description: "View supplier directory" },
     { key: "supplier.create", name: "Create Supplier", module: "suppliers", description: "Add new suppliers" },
+    { key: "supplier.update", name: "Update Supplier", module: "suppliers", description: "Edit supplier details" },
+    { key: "supplier.delete", name: "Delete Supplier", module: "suppliers", description: "Remove suppliers" },
     { key: "report.view", name: "View Analytics", module: "reports", description: "View financial reports and top medicine sales" },
     { key: "staff.view", name: "View Staff", module: "staff", description: "View list of pharmacy users" },
     { key: "staff.create", name: "Create Staff", module: "staff", description: "Create staff user accounts" },
@@ -505,60 +590,88 @@ async function seedData() {
     permMap.set(p.key, p.id);
   }
 
-  // 2. Seed Plans
   const plansData = [
-    { id: "starter", name: "Starter", description: "Small retail pharmacy", priceMonthly: "29.00", priceYearly: "24.00", features: ["1 Location", "Up to 3 Staff Accounts", "POS & Billing", "Inventory Tracking"] },
-    { id: "professional", name: "Professional", description: "Growing pharmacy with full RBAC", priceMonthly: "59.00", priceYearly: "49.00", features: ["1 Location", "Unlimited Staff", "Dynamic RBAC", "POS & Expiry Alerts", "Analytics"] },
-    { id: "business", name: "Business", description: "High-volume pharmacy chain", priceMonthly: "99.00", priceYearly: "79.00", features: ["Multi-Location Ready", "Unlimited Staff & Roles", "SLA Guarantee", "Custom Branding"] },
+    { id: "starter", name: "Starter", description: "Small retail pharmacy", priceMonthly: "1999.00", priceYearly: "19990.00", features: ["1 Location", "Up to 3 Staff Accounts", "POS & Billing", "Inventory Tracking"] },
+    { id: "professional", name: "Professional", description: "Growing pharmacy with full RBAC", priceMonthly: "3999.00", priceYearly: "39990.00", features: ["1 Location", "Unlimited Staff", "Dynamic RBAC", "POS & Expiry Alerts", "Analytics"] },
+    { id: "business", name: "Business", description: "High-volume pharmacy chain", priceMonthly: "7999.00", priceYearly: "79990.00", features: ["Multi-Location Ready", "Unlimited Staff & Roles", "SLA Guarantee", "Custom Branding"] },
   ];
   for (const pl of plansData) {
     await db.insert(plansTable).values(pl).onConflictDoNothing();
   }
 
-  // 3. Seed Pharmacy #1
-  const [pharmacy] = await db.insert(pharmaciesTable).values({
-    name: "Demo Pharmacy",
-    address: "Main Street, Demo City",
-    phone: "+977 9800000000",
-    email: "contact@medisaas.app",
-    status: "ACTIVE"
-  }).onConflictDoNothing().returning();
+  return permMap;
+}
 
-  const pharmId = pharmacy ? pharmacy.id : 1;
+async function seedData() {
+  const {
+    pharmaciesTable,
+    rolesTable,
+    rolePermissionsTable,
+    subscriptionsTable,
+    usersTable,
+    categoriesTable,
+    suppliersTable,
+    medicinesTable
+  } = schema;
 
-  // 4. Seed Subscription
-  await db.insert(subscriptionsTable).values({
-    pharmacyId: pharmId,
-    planId: "professional",
-    status: "ACTIVE"
-  }).onConflictDoNothing();
+  // Always ensure system permissions and plans exist
+  const permMap = await ensureSystemCatalog();
 
-  // 5. Seed Roles
-  const [adminRole] = await db.insert(rolesTable).values({
-    pharmacyId: pharmId,
-    name: "Pharmacy Admin",
-    description: "Full administrative access to all pharmacy operations and staff settings",
-    isSystem: true
-  }).onConflictDoNothing().returning();
+  // Only seed demo accounts/data in non-production or when explicitly enabled
+  const shouldSeedDemo = process.env.NODE_ENV !== "production" || process.env.ENABLE_DEMO_ACCOUNTS === "true";
+  if (!shouldSeedDemo) {
+    return;
+  }
 
-  const [cashierRole] = await db.insert(rolesTable).values({
-    pharmacyId: pharmId,
-    name: "Cashier",
-    description: "Process checkout sales and view basic customer profiles",
-    isSystem: true
-  }).onConflictDoNothing().returning();
+  // 3. Seed Pharmacy #1 if none exists
+  const existingPharms = await db.select().from(pharmaciesTable).limit(1);
+  let pharmId = existingPharms[0]?.id;
+  if (!pharmId) {
+    const [pharmacy] = await db.insert(pharmaciesTable).values({
+      name: "Demo Pharmacy",
+      address: "Main Street, Butwal, Nepal",
+      phone: "+977 9800000000",
+      email: "contact@pharmora.app",
+      status: "ACTIVE"
+    }).returning();
+    pharmId = pharmacy.id;
 
+    await db.insert(subscriptionsTable).values({
+      pharmacyId: pharmId,
+      planId: "professional",
+      status: "ACTIVE"
+    }).onConflictDoNothing();
+  }
+
+  // 5. Seed Roles for Demo Pharmacy if missing
   const existingRoles = await db.select().from(rolesTable).where(eq(rolesTable.pharmacyId, pharmId));
-  const adminRoleId = adminRole?.id ?? existingRoles.find((r: any) => r.name === "Pharmacy Admin")?.id ?? 1;
-  const cashierRoleId = cashierRole?.id ?? existingRoles.find((r: any) => r.name === "Cashier")?.id ?? 2;
+  let adminRoleId = existingRoles.find((r: any) => r.name === "Pharmacy Admin")?.id;
+  if (!adminRoleId) {
+    const [adminRole] = await db.insert(rolesTable).values({
+      pharmacyId: pharmId,
+      name: "Pharmacy Admin",
+      description: "Full administrative access to all pharmacy operations and staff settings",
+      isSystem: true
+    }).returning();
+    adminRoleId = adminRole.id;
+  }
 
-  // Assign permissions to Pharmacy Admin
+  let cashierRoleId = existingRoles.find((r: any) => r.name === "Cashier")?.id;
+  if (!cashierRoleId) {
+    const [cashierRole] = await db.insert(rolesTable).values({
+      pharmacyId: pharmId,
+      name: "Cashier",
+      description: "Process checkout sales and view basic customer profiles",
+      isSystem: true
+    }).returning();
+    cashierRoleId = cashierRole.id;
+  }
+
   for (const permId of permMap.values()) {
     await db.insert(rolePermissionsTable).values({ roleId: adminRoleId, permissionId: permId }).onConflictDoNothing();
   }
 
-  // Assign permissions to Cashier
-  const cashierKeys = ["dashboard.view", "sale.view", "sale.create", "customer.view", "customer.create"];
+  const cashierKeys = ["dashboard.view", "medicine.view", "sale.view", "sale.create", "customer.view", "customer.create"];
   for (const key of cashierKeys) {
     const permId = permMap.get(key);
     if (permId) {
@@ -566,26 +679,20 @@ async function seedData() {
     }
   }
 
-  // 6. Seed Users
-  // Super Admin
+  // 6. Seed Demo Users ONLY if they do not already exist (never overwrite existing passwords)
   const [superadmin] = await db.select().from(usersTable).where(eq(usersTable.username, "superadmin"));
   if (!superadmin) {
     await db.insert(usersTable).values({
       pharmacyId: null,
       username: "superadmin",
-      passwordHash: hashPassword("admin123"),
+      passwordHash: hashPassword(process.env.SUPERADMIN_PASSWORD || "admin123"),
       name: "SaaS Super Admin",
       role: "admin",
       isSuperAdmin: true,
       status: "ACTIVE"
     });
-  } else {
-    await db.update(usersTable)
-      .set({ passwordHash: hashPassword("admin123"), status: "ACTIVE" })
-      .where(eq(usersTable.id, superadmin.id));
   }
 
-  // Pharmacy Admin user
   const [adminUser] = await db.select().from(usersTable).where(eq(usersTable.username, "admin"));
   if (!adminUser) {
     await db.insert(usersTable).values({
@@ -598,13 +705,8 @@ async function seedData() {
       isSuperAdmin: false,
       status: "ACTIVE"
     });
-  } else {
-    await db.update(usersTable)
-      .set({ pharmacyId: pharmId, roleId: adminRoleId, passwordHash: hashPassword("admin123"), status: "ACTIVE" })
-      .where(eq(usersTable.id, adminUser.id));
   }
 
-  // Cashier user
   const [cashierUser] = await db.select().from(usersTable).where(eq(usersTable.username, "cashier"));
   if (!cashierUser) {
     await db.insert(usersTable).values({
@@ -617,10 +719,6 @@ async function seedData() {
       isSuperAdmin: false,
       status: "ACTIVE"
     });
-  } else {
-    await db.update(usersTable)
-      .set({ pharmacyId: pharmId, roleId: cashierRoleId, passwordHash: hashPassword("cashier123"), status: "ACTIVE" })
-      .where(eq(usersTable.id, cashierUser.id));
   }
 
   // 7. Seed Demo Category, Supplier, Medicines (only if inventory is empty)

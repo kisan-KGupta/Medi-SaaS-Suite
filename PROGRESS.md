@@ -1,0 +1,8 @@
+# Pharmora — Implementation Progress
+
+- **2026-12-16 — Phase 1:** Completed full repository audit; created `AUDIT_REPORT.md`, `SECURITY_AUDIT.md`, `TASKS.md`, `AGENTS.md`, `ARCHITECTURE.md`, `DESIGN_SYSTEM.md`.
+- **2026-12-16 — Phase 2:** Fixed `initPgliteSchema` FK bug (`sales.pharmacy_id`), stopped `seedData()` from resetting passwords on startup, fixed `POST /api/public/register-pharmacy` to atomically provision pharmacy + roles + permissions + owner + 14-day `TRIAL` subscription + starter categories, updated `Onboarding.tsx` & `Home.tsx` to use `customFetch`, added `change-password`, `forgot-password`, `reset-password`, and `GET /api/pharmacy/subscription`.
+- **2026-12-16 — Phase 3:** Enforced `EXPIRED` subscription & trial `endDate` in `subscriptionCheckMiddleware`, added `audit_logs` table & logging, tightened production CORS, added DB health check.
+- **2026-12-16 — Phase 4:** Applied Option 1 Premium Medical SaaS design system (`Plus Jakarta Sans` + `Inter`, `#0F766E` / `#0F172A` / `#F8FAFC` / `#CCFBF1` tokens), redesigned `Home.tsx`, `PublicNavbar.tsx`, `PublicFooter.tsx`, `Sidebar.tsx`, and removed all `Medi-SaaS` branding.
+- **2026-12-16 — Phase 5 & 6:** Added expired-medicine sale guard, `POST /api/sales/:id/cancel`, `POST /api/medicines/:id/adjust`, `stock_movements` tracking, eliminated N+1 queries in `GET /medicines`, and added DB indexes.
+- **2026-12-16 — Phase 7 & 8:** Created & ran `integration.test.ts` (auth, registration, tenant isolation, concurrent billing, sale cancel, expired guard); created `Dockerfile`, `docker-compose.prod.yml`, `deploy/nginx/pharmora.conf`, `.env.production.example`, `scripts/backup-db.sh`, `scripts/restore-db.sh`, `DEPLOYMENT_GUIDE.md`, `HANDOFF.md`, `PRODUCTION_READINESS.md`.

@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, desc } from "drizzle-orm";
 import {
   db,
   pharmaciesTable,
@@ -8,11 +8,13 @@ import {
   usersTable,
   rolesTable,
   permissionsTable,
-  rolePermissionsTable
+  rolePermissionsTable,
+  auditLogsTable
 } from "@workspace/db";
 import { requireAuth, hashPassword } from "./auth";
 import { requirePermission } from "../middlewares/rbac";
 import { subscriptionCheckMiddleware } from "../middlewares/subscription";
+import { recordAuditLog } from "../lib/audit";
 
 const router: IRouter = Router();
 
@@ -35,10 +37,10 @@ router.get("/pharmacy/settings", requireAuth, async (req: any, res): Promise<voi
   const pharmacyId = req.pharmacyId;
   if (!pharmacyId) {
     res.json({
-      name: "Medi-SaaS Platform",
+      name: "AushadhiOS Platform",
       address: "Cloud Workspace",
       phone: "",
-      email: "support@medisaas.app",
+      email: "support@pharmora.app",
       logo: "",
     });
     return;
@@ -49,6 +51,35 @@ router.get("/pharmacy/settings", requireAuth, async (req: any, res): Promise<voi
     return;
   }
   res.json(pharmacy);
+});
+
+// GET /api/pharmacy/subscription - Fetch active pharmacy subscription & plan
+router.get("/pharmacy/subscription", requireAuth, async (req: any, res): Promise<void> => {
+  const pharmacyId = req.user.pharmacyId;
+  if (!pharmacyId) {
+    res.json({ status: "ACTIVE", planId: "platform", planName: "Super Admin" });
+    return;
+  }
+  const [sub] = await db
+    .select()
+    .from(subscriptionsTable)
+    .where(eq(subscriptionsTable.pharmacyId, pharmacyId));
+  if (!sub) {
+    res.json({ status: "TRIAL", planId: "professional", planName: "Professional (Trial)" });
+    return;
+  }
+  const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, sub.planId));
+  res.json({
+    id: sub.id,
+    planId: sub.planId,
+    planName: plan?.name ?? sub.planId,
+    priceMonthly: plan?.priceMonthly ?? "0.00",
+    priceYearly: plan?.priceYearly ?? "0.00",
+    features: plan?.features ?? [],
+    status: sub.status,
+    startDate: sub.startDate.toISOString(),
+    endDate: sub.endDate ? sub.endDate.toISOString() : null,
+  });
 });
 
 // PATCH /api/pharmacy/settings - Update active pharmacy settings
@@ -290,6 +321,16 @@ router.patch("/saas/pharmacies/:id/status", requireAuth, requireSuperAdmin, asyn
       .where(eq(subscriptionsTable.pharmacyId, pharmacyId));
   }
 
+  await recordAuditLog({
+    pharmacyId,
+    userId: (req as any).user?.id ?? null,
+    action: "PHARMACY_STATUS_CHANGED",
+    entityType: "pharmacy",
+    entityId: pharmacyId,
+    details: { status },
+    ipAddress: req.ip || null,
+  });
+
   res.json(pharmacy);
 });
 
@@ -351,6 +392,74 @@ router.get("/saas/subscriptions", requireAuth, requireSuperAdmin, async (_req, r
   );
 
   res.json(results);
+});
+
+// PATCH /api/saas/subscriptions/:id - Update subscription plan, status, or endDate
+router.patch("/saas/subscriptions/:id", requireAuth, requireSuperAdmin, async (req: any, res): Promise<void> => {
+  const subId = parsePositiveInt(req.params.id);
+  if (!subId) { res.status(400).json({ error: "Invalid subscription ID" }); return; }
+
+  const { planId, status, endDate } = req.body ?? {};
+  const updates: Record<string, any> = {};
+
+  if (planId !== undefined) {
+    const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, String(planId)));
+    if (!plan) { res.status(400).json({ error: "Invalid planId" }); return; }
+    updates.planId = plan.id;
+  }
+  if (status !== undefined) {
+    if (!["TRIAL", "ACTIVE", "EXPIRED", "SUSPENDED", "CANCELLED"].includes(status)) {
+      res.status(400).json({ error: "Invalid subscription status" });
+      return;
+    }
+    updates.status = status;
+  }
+  if (endDate !== undefined) {
+    updates.endDate = endDate ? new Date(endDate) : null;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    res.status(400).json({ error: "No valid fields provided" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(subscriptionsTable)
+    .set(updates)
+    .where(eq(subscriptionsTable.id, subId))
+    .returning();
+
+  if (!updated) {
+    res.status(404).json({ error: "Subscription not found" });
+    return;
+  }
+
+  await recordAuditLog({
+    pharmacyId: updated.pharmacyId,
+    userId: req.user?.id ?? null,
+    action: "SUBSCRIPTION_UPDATED",
+    entityType: "subscription",
+    entityId: updated.id,
+    details: updates,
+    ipAddress: req.ip || null,
+  });
+
+  res.json(updated);
+});
+
+// GET /api/audit-logs - Tenant-scoped for pharmacy admins, platform-wide for superadmin
+router.get("/audit-logs", requireAuth, subscriptionCheckMiddleware, requirePermission("settings.view"), async (req: any, res): Promise<void> => {
+  const query = req.user.isSuperAdmin
+    ? db.select().from(auditLogsTable).orderBy(desc(auditLogsTable.createdAt)).limit(100)
+    : db
+        .select()
+        .from(auditLogsTable)
+        .where(eq(auditLogsTable.pharmacyId, req.user.pharmacyId))
+        .orderBy(desc(auditLogsTable.createdAt))
+        .limit(100);
+
+  const logs = await query;
+  res.json(logs);
 });
 
 export default router;

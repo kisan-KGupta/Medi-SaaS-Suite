@@ -111,7 +111,7 @@ export function Sidebar({ open, onClose, hidden = false, onToggleHide }: Sidebar
       <aside
         className={cn(
           "fixed left-0 top-0 z-40 flex h-screen w-64 flex-col transition-transform duration-300 ease-in-out border-r border-white/10 shadow-xl",
-          "bg-gradient-to-b from-[#0d1829] via-[#0f1d30] to-[#0a1422] text-slate-200",
+          "bg-[#0F172A] text-slate-200",
           open ? "translate-x-0" : "-translate-x-full",
           hidden ? "lg:-translate-x-full" : "lg:translate-x-0"
         )}
@@ -129,7 +129,7 @@ export function Sidebar({ open, onClose, hidden = false, onToggleHide }: Sidebar
                 />
               ) : (
                 <img
-                  src="/logo-icon.png"
+                  src="/logo-icon.svg"
                   alt={pharmacyName}
                   className="w-8 h-8 object-contain rounded-lg"
                 />
@@ -139,8 +139,8 @@ export function Sidebar({ open, onClose, hidden = false, onToggleHide }: Sidebar
               <div className="text-[14px] font-bold tracking-tight text-white leading-tight truncate">
                 {pharmacyName}
               </div>
-              <div className="text-[10.5px] font-medium text-teal-300/70 leading-tight mt-0.5 truncate">
-                {isSuperAdmin ? "Super Admin Portal" : "Medi-SaaS Workspace"}
+              <div className="text-[10.5px] font-medium text-[#2DD4BF]/80 leading-tight mt-0.5 truncate">
+                {isSuperAdmin ? "Super Admin Portal" : "AushadhiOS ERP"}
               </div>
             </div>
           </div>
@@ -180,14 +180,14 @@ export function Sidebar({ open, onClose, hidden = false, onToggleHide }: Sidebar
                     <Link key={item.name} href={item.href} onClick={onClose}>
                       <div
                         className={cn(
-                          "group relative flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-all duration-150",
+                          "group relative flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-[13.5px] transition-all duration-150",
                           isActive
-                            ? "bg-gradient-to-r from-teal-500/20 to-emerald-500/10 text-teal-300 font-semibold border border-teal-400/25 shadow-sm"
-                            : "text-slate-300/80 font-medium hover:bg-white/[0.06] hover:text-white border border-transparent"
+                            ? "bg-[#0F766E]/25 text-[#2DD4BF] font-semibold border border-[#2DD4BF]/25"
+                            : "text-slate-300/85 font-medium hover:bg-white/[0.06] hover:text-white border border-transparent"
                         )}
                       >
                         {isActive && (
-                          <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-teal-400" />
+                          <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#2DD4BF]" />
                         )}
                         <item.icon
                           className={cn(
@@ -213,7 +213,7 @@ export function Sidebar({ open, onClose, hidden = false, onToggleHide }: Sidebar
         {/* Bottom footer */}
         <div className="px-4 py-3.5 border-t border-white/10 bg-black/20 flex items-center justify-between gap-2 shrink-0">
           <div className="text-[11px] font-medium text-slate-400/75 truncate">
-            Medi-SaaS Cloud
+            AushadhiOS Cloud ERP
           </div>
           <Link href="/">
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-400 hover:text-teal-300 transition-colors cursor-pointer shrink-0">

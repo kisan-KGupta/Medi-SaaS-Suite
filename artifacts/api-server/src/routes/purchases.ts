@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and, sql } from "drizzle-orm";
-import { db, purchasesTable, purchaseItemsTable, suppliersTable, medicinesTable } from "@workspace/db";
+import { db, purchasesTable, purchaseItemsTable, suppliersTable, medicinesTable, stockMovementsTable } from "@workspace/db";
 import {
   CreatePurchaseBody,
   GetPurchaseParams,
@@ -139,14 +139,30 @@ router.post("/purchases", requireAuth, subscriptionCheckMiddleware, requirePermi
         if (!req.user.isSuperAdmin) {
           updateConds.push(eq(medicinesTable.pharmacyId, activePharmacyId));
         }
-        await tx.update(medicinesTable)
+        const [updatedMed] = await tx.update(medicinesTable)
           .set({
             quantity: sql`${medicinesTable.quantity} + ${item.quantity}`,
             batchNumber: item.batchNumber,
             expiryDate: item.expiryDate,
             purchasePrice: String(item.purchasePrice),
           })
-          .where(and(...updateConds));
+          .where(and(...updateConds))
+          .returning({ id: medicinesTable.id, quantity: medicinesTable.quantity });
+
+        if (updatedMed) {
+          await tx.insert(stockMovementsTable).values({
+            pharmacyId: activePharmacyId,
+            medicineId: item.medicineId,
+            userId: req.user.id,
+            type: "PURCHASE",
+            quantityDelta: item.quantity,
+            previousQuantity: updatedMed.quantity - item.quantity,
+            newQuantity: updatedMed.quantity,
+            referenceType: "purchase",
+            referenceId: created.id,
+            reason: `Purchase ${purchaseData.invoiceNumber}`,
+          });
+        }
       }
 
       return created;
