@@ -1,8 +1,16 @@
 import { Router, type IRouter } from "express";
-import { randomBytes, scryptSync, timingSafeEqual, createHmac } from "crypto";
-import { eq, inArray } from "drizzle-orm";
-import { db, usersTable, rolePermissionsTable, permissionsTable, pharmaciesTable } from "@workspace/db";
+import { randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from "crypto";
+import { eq, inArray, and, isNull, gt } from "drizzle-orm";
+import {
+  db,
+  usersTable,
+  rolePermissionsTable,
+  permissionsTable,
+  pharmaciesTable,
+  passwordResetTokensTable,
+} from "@workspace/db";
 import { LoginBody } from "@workspace/api-zod";
+import { recordAuditLog } from "../lib/audit";
 
 const router: IRouter = Router();
 
@@ -24,6 +32,18 @@ const revokedTokens = new Set<string>();
 
 // Simple sliding-window rate limiter for auth endpoints (OWASP A07)
 const authRateMap = new Map<string, { count: number; resetAt: number }>();
+
+// Periodic cleanup of expired rate-limit and token entries to prevent memory leaks
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of authRateMap.entries()) {
+    if (now > v.resetAt) authRateMap.delete(k);
+  }
+  for (const [t, v] of tokenStore.entries()) {
+    if (now > v.expiresAt) tokenStore.delete(t);
+  }
+}, 15 * 60 * 1000).unref();
+
 export function checkRateLimit(key: string, maxAttempts = 15, windowMs = 15 * 60 * 1000): boolean {
   const now = Date.now();
   const entry = authRateMap.get(key);
@@ -245,6 +265,14 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   }
 
   if (!user || !valid) {
+    await recordAuditLog({
+      pharmacyId: user?.pharmacyId ?? null,
+      userId: user?.id ?? null,
+      action: "LOGIN_FAILED",
+      entityType: "auth",
+      details: { username },
+      ipAddress: clientIp,
+    });
     res.status(401).json({ error: "Invalid username or password" });
     return;
   }
@@ -263,6 +291,15 @@ router.post("/auth/login", async (req, res): Promise<void> => {
 
   const permissions = await getRolePermissions(user.roleId, user.isSuperAdmin);
   const token = generateToken(user.id);
+
+  await recordAuditLog({
+    pharmacyId: user.pharmacyId,
+    userId: user.id,
+    action: "LOGIN_SUCCESS",
+    entityType: "auth",
+    entityId: user.id,
+    ipAddress: clientIp,
+  });
 
   res.json({
     user: {
@@ -316,6 +353,150 @@ router.post("/auth/logout", requireAuth, async (req: any, res): Promise<void> =>
     tokenStore.delete(token);
     revokedTokens.add(token);
   }
+  await recordAuditLog({
+    pharmacyId: req.user.pharmacyId,
+    userId: req.user.id,
+    action: "LOGOUT",
+    entityType: "auth",
+    entityId: req.user.id,
+    ipAddress: req.ip || req.socket?.remoteAddress || null,
+  });
+  res.json({ success: true });
+});
+
+router.post("/auth/change-password", requireAuth, async (req: any, res): Promise<void> => {
+  const { currentPassword, newPassword } = req.body ?? {};
+  const curr = currentPassword ? String(currentPassword).trim() : "";
+  const nextPw = newPassword ? String(newPassword).trim() : "";
+
+  if (!curr || !nextPw) {
+    res.status(400).json({ error: "Current password and new password are required." });
+    return;
+  }
+  if (nextPw.length < 6 || nextPw.length > 128) {
+    res.status(400).json({ error: "New password must be between 6 and 128 characters." });
+    return;
+  }
+  if (!verifyPassword(curr, req.user.passwordHash)) {
+    res.status(401).json({ error: "Current password is incorrect." });
+    return;
+  }
+
+  await db
+    .update(usersTable)
+    .set({ passwordHash: hashPassword(nextPw) })
+    .where(eq(usersTable.id, req.user.id));
+
+  await recordAuditLog({
+    pharmacyId: req.user.pharmacyId,
+    userId: req.user.id,
+    action: "PASSWORD_CHANGED",
+    entityType: "user",
+    entityId: req.user.id,
+    ipAddress: req.ip || req.socket?.remoteAddress || null,
+  });
+
+  res.json({ success: true });
+});
+
+router.post("/auth/forgot-password", async (req, res): Promise<void> => {
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!checkRateLimit(`forgot:${clientIp}`, 5, 15 * 60 * 1000)) {
+    res.status(429).json({ error: "Too many password reset requests. Please try again later." });
+    return;
+  }
+
+  const email = req.body?.email ? String(req.body.email).trim().toLowerCase() : "";
+  if (!email) {
+    res.status(400).json({ error: "Email address is required." });
+    return;
+  }
+
+  // Always return generic success message to prevent account enumeration
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.username, email));
+  if (user && user.status === "ACTIVE") {
+    const rawToken = randomBytes(32).toString("hex");
+    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+    await db.insert(passwordResetTokensTable).values({
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+    });
+
+    await recordAuditLog({
+      pharmacyId: user.pharmacyId,
+      userId: user.id,
+      action: "PASSWORD_RESET_REQUESTED",
+      entityType: "auth",
+      entityId: user.id,
+      ipAddress: clientIp,
+    });
+  }
+
+  res.json({
+    success: true,
+    message: "If an account with that email exists, password reset instructions have been issued.",
+  });
+});
+
+router.post("/auth/reset-password", async (req, res): Promise<void> => {
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!checkRateLimit(`reset:${clientIp}`, 10, 15 * 60 * 1000)) {
+    res.status(429).json({ error: "Too many reset attempts. Please try again later." });
+    return;
+  }
+
+  const token = req.body?.token ? String(req.body.token).trim() : "";
+  const newPassword = req.body?.newPassword ? String(req.body.newPassword).trim() : "";
+
+  if (!token || !newPassword) {
+    res.status(400).json({ error: "Reset token and new password are required." });
+    return;
+  }
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    res.status(400).json({ error: "Password must be between 6 and 128 characters." });
+    return;
+  }
+
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const [resetRecord] = await db
+    .select()
+    .from(passwordResetTokensTable)
+    .where(
+      and(
+        eq(passwordResetTokensTable.tokenHash, tokenHash),
+        isNull(passwordResetTokensTable.usedAt),
+        gt(passwordResetTokensTable.expiresAt, new Date())
+      )
+    );
+
+  if (!resetRecord) {
+    res.status(400).json({ error: "Invalid or expired reset token." });
+    return;
+  }
+
+  await db.transaction(async (tx: any) => {
+    await tx
+      .update(usersTable)
+      .set({ passwordHash: hashPassword(newPassword) })
+      .where(eq(usersTable.id, resetRecord.userId));
+
+    await tx
+      .update(passwordResetTokensTable)
+      .set({ usedAt: new Date() })
+      .where(eq(passwordResetTokensTable.id, resetRecord.id));
+  });
+
+  await recordAuditLog({
+    userId: resetRecord.userId,
+    action: "PASSWORD_RESET_COMPLETED",
+    entityType: "auth",
+    entityId: resetRecord.userId,
+    ipAddress: clientIp,
+  });
+
   res.json({ success: true });
 });
 

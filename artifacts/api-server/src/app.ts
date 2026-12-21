@@ -1,9 +1,10 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
+import { sql } from "drizzle-orm";
 import router from "./routes";
 import { logger } from "./lib/logger";
-import { dbReady } from "@workspace/db";
+import { db, dbReady } from "@workspace/db";
 
 const app: Express = express();
 app.set("trust proxy", 1);
@@ -23,16 +24,19 @@ app.use((_req, res, next) => {
 });
 
 // ─── CORS ────────────────────────────────────────────────────────────────────
-// Allow localhost dev servers + any Vercel deployment of this project
-const ALLOWED_ORIGINS: (string | RegExp)[] = [
-  /^http:\/\/localhost(:\d+)?$/,
-  /^http:\/\/127\.0\.0\.1(:\d+)?$/,
-  /\.vercel\.app$/,
-  /\.up\.railway\.app$/,
-];
+const ALLOWED_ORIGINS: (string | RegExp)[] = [];
+if (process.env.NODE_ENV !== "production") {
+  ALLOWED_ORIGINS.push(/^http:\/\/localhost(:\d+)?$/, /^http:\/\/127\.0\.0\.1(:\d+)?$/);
+}
+if (process.env.NODE_ENV !== "production" || process.env.ALLOW_VERCEL_PREVIEW === "true") {
+  ALLOWED_ORIGINS.push(/\.vercel\.app$/);
+}
 
 if (process.env.FRONTEND_URL) {
-  ALLOWED_ORIGINS.push(process.env.FRONTEND_URL);
+  for (const origin of process.env.FRONTEND_URL.split(",")) {
+    const trimmed = origin.trim();
+    if (trimmed) ALLOWED_ORIGINS.push(trimmed);
+  }
 }
 
 app.use(
@@ -72,21 +76,33 @@ app.use(
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ limit: "5mb", extended: true }));
 
-// ─── Health check endpoints (for Railway / monitoring) ────────────────────────
+// ─── Health check endpoints (for Docker / Nginx / monitoring) ────────────────
 app.get("/", (_req, res) => {
   res.json({
     status: "ok",
-    service: "Medi-SaaS-Suite API",
+    service: "AushadhiOS SaaS ERP API",
     timestamp: new Date().toISOString()
   });
 });
 
-app.get("/api/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    service: "Medi-SaaS-Suite API",
-    timestamp: new Date().toISOString()
-  });
+app.get("/api/health", async (_req, res) => {
+  try {
+    await dbReady;
+    await db.execute(sql`SELECT 1`);
+    res.json({
+      status: "ok",
+      service: "AushadhiOS SaaS ERP API",
+      database: "connected",
+      timestamp: new Date().toISOString()
+    });
+  } catch {
+    res.status(503).json({
+      status: "error",
+      service: "AushadhiOS SaaS ERP API",
+      database: "disconnected",
+      timestamp: new Date().toISOString()
+    });
+  }
 });
 
 app.use("/api", async (_req, _res, next) => {

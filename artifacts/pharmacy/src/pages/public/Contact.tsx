@@ -46,7 +46,7 @@ export default function Contact() {
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Email Support</div>
-                  <div className="text-foreground font-semibold">support@medisaas.com</div>
+                  <div className="text-foreground font-semibold">support@aushadhios.khojinfo.com</div>
                 </div>
               </div>
 
@@ -78,7 +78,7 @@ export default function Contact() {
                 <CheckCircle2 className="h-12 w-12 text-emerald-500 mx-auto" />
                 <h3 className="text-xl font-bold text-foreground">Message Received!</h3>
                 <p className="text-sm text-muted-foreground">
-                  Thank you for contacting Medi-SaaS. Our support team will get back to you shortly.
+                  Thank you for contacting AushadhiOS. Our support team will get back to you shortly.
                 </p>
               </div>
             ) : (

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq, gte, lte, and, sql } from "drizzle-orm";
-import { db, salesTable, saleItemsTable, medicinesTable, customersTable } from "@workspace/db";
+import { eq, gte, lte, and, sql, inArray } from "drizzle-orm";
+import { db, salesTable, saleItemsTable, medicinesTable, customersTable, stockMovementsTable } from "@workspace/db";
 import {
   ListSalesQueryParams,
   CreateSaleBody,
@@ -9,6 +9,7 @@ import {
 import { requireAuth } from "./auth";
 import { requirePermission } from "../middlewares/rbac";
 import { subscriptionCheckMiddleware } from "../middlewares/subscription";
+import { recordAuditLog } from "../lib/audit";
 
 const router: IRouter = Router();
 
@@ -28,6 +29,8 @@ async function enrichSale(row: typeof salesTable.$inferSelect) {
     totalAmount: parseFloat(row.totalAmount),
     paidAmount: parseFloat(row.paidAmount),
     isCredit: row.isCredit,
+    paymentMethod: row.paymentMethod,
+    status: row.status,
     items: items.map((item: any) => ({
       id: item.id,
       medicineId: item.medicineId,
@@ -120,6 +123,7 @@ router.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissio
       let vatAmount = 0;
       const saleItems: Array<{ medicineId: number; name: string; qty: number; price: number; discount: number; vatPct: number; total: number }> = [];
 
+      const today = new Date().toISOString().split("T")[0];
       for (const item of items) {
         const medConditions = [eq(medicinesTable.id, item.medicineId)];
         if (!req.user.isSuperAdmin && activePharmacyId) {
@@ -128,6 +132,9 @@ router.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissio
 
         const [med] = await tx.select().from(medicinesTable).where(and(...medConditions));
         if (!med) { throw new Error(`BAD_REQUEST:Medicine ${item.medicineId} not found in pharmacy inventory`); }
+        if (med.expiryDate < today) {
+          throw new Error(`BAD_REQUEST:Cannot sell expired medicine ${med.name} (expired ${med.expiryDate})`);
+        }
         if (med.quantity < item.quantity) { throw new Error(`BAD_REQUEST:Insufficient stock for ${med.name}`); }
 
         const discount = Math.max(0, item.discount ?? 0);
@@ -143,7 +150,6 @@ router.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissio
       const totalAmount = Math.max(0, subtotal + vatAmount - discountAmount);
       const paidAmount = Math.max(0, saleData.paidAmount ?? totalAmount);
       const isCredit = saleData.isCredit ?? false;
-      const today = new Date().toISOString().split("T")[0];
 
       const [createdSale] = await tx.insert(salesTable).values({
         pharmacyId: activePharmacyId,
@@ -182,10 +188,22 @@ router.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissio
         const [decremented] = await tx.update(medicinesTable)
           .set({ quantity: sql`${medicinesTable.quantity} - ${si.qty}` })
           .where(and(...decConds))
-          .returning({ id: medicinesTable.id });
+          .returning({ id: medicinesTable.id, quantity: medicinesTable.quantity });
         if (!decremented) {
           throw new Error(`BAD_REQUEST:Insufficient stock for ${si.name}`);
         }
+        await tx.insert(stockMovementsTable).values({
+          pharmacyId: activePharmacyId,
+          medicineId: si.medicineId,
+          userId: req.user.id,
+          type: "SALE",
+          quantityDelta: -si.qty,
+          previousQuantity: decremented.quantity + si.qty,
+          newQuantity: decremented.quantity,
+          referenceType: "sale",
+          referenceId: createdSale.id,
+          reason: `Sale ${createdSale.billNumber}`,
+        });
       }
 
       // If credit sale, add to customer credit balance (tenant-scoped)
@@ -228,6 +246,99 @@ router.get("/sales/:id", requireAuth, subscriptionCheckMiddleware, requirePermis
   const [row] = await db.select().from(salesTable).where(and(...conditions));
   if (!row) { res.status(404).json({ error: "Sale not found" }); return; }
   res.json(await enrichSale(row));
+});
+
+router.post("/sales/:id/cancel", requireAuth, subscriptionCheckMiddleware, requirePermission("sale.cancel"), async (req: any, res): Promise<void> => {
+  const saleId = Number(req.params.id);
+  if (!Number.isInteger(saleId) || saleId <= 0) {
+    res.status(400).json({ error: "Invalid sale ID" });
+    return;
+  }
+
+  const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
+
+  try {
+    const cancelled = await db.transaction(async (tx: any) => {
+      const conds = [eq(salesTable.id, saleId)];
+      if (!req.user.isSuperAdmin && pharmacyId) {
+        conds.push(eq(salesTable.pharmacyId, pharmacyId));
+      }
+
+      const [sale] = await tx.select().from(salesTable).where(and(...conds));
+      if (!sale) throw new Error("NOT_FOUND:Sale not found");
+      if (sale.status === "CANCELLED") throw new Error("BAD_REQUEST:Sale is already cancelled");
+
+      const items = await tx.select().from(saleItemsTable).where(eq(saleItemsTable.saleId, sale.id));
+      for (const item of items) {
+        const [updatedMed] = await tx
+          .update(medicinesTable)
+          .set({ quantity: sql`${medicinesTable.quantity} + ${item.quantity}` })
+          .where(and(eq(medicinesTable.id, item.medicineId), eq(medicinesTable.pharmacyId, sale.pharmacyId)))
+          .returning({ id: medicinesTable.id, quantity: medicinesTable.quantity });
+
+        if (updatedMed) {
+          await tx.insert(stockMovementsTable).values({
+            pharmacyId: sale.pharmacyId,
+            medicineId: item.medicineId,
+            userId: req.user.id,
+            type: "VOID",
+            quantityDelta: item.quantity,
+            previousQuantity: updatedMed.quantity - item.quantity,
+            newQuantity: updatedMed.quantity,
+            referenceType: "sale",
+            referenceId: sale.id,
+            reason: `Voided sale ${sale.billNumber}`,
+          });
+        }
+      }
+
+      if (sale.isCredit && sale.customerId) {
+        const creditDue = Math.max(0, parseFloat(sale.totalAmount) - parseFloat(sale.paidAmount));
+        if (creditDue > 0) {
+          await tx
+            .update(customersTable)
+            .set({ creditBalance: sql`GREATEST(0, ${customersTable.creditBalance} - ${creditDue})` })
+            .where(and(eq(customersTable.id, sale.customerId), eq(customersTable.pharmacyId, sale.pharmacyId)));
+        }
+      }
+
+      const [updatedSale] = await tx
+        .update(salesTable)
+        .set({ status: "CANCELLED" })
+        .where(eq(salesTable.id, sale.id))
+        .returning();
+
+      return updatedSale;
+    });
+
+    await recordAuditLog({
+      pharmacyId: cancelled.pharmacyId,
+      userId: req.user.id,
+      action: "SALE_CANCELLED",
+      entityType: "sale",
+      entityId: cancelled.id,
+      details: { billNumber: cancelled.billNumber },
+      ipAddress: req.ip || null,
+    });
+
+    res.json(await enrichSale(cancelled));
+  } catch (err: any) {
+    if (typeof err?.message === "string") {
+      if (err.message.startsWith("NOT_FOUND:")) {
+        res.status(404).json({ error: err.message.slice("NOT_FOUND:".length) });
+        return;
+      }
+      if (err.message.startsWith("BAD_REQUEST:")) {
+        res.status(400).json({ error: err.message.slice("BAD_REQUEST:".length) });
+        return;
+      }
+    }
+    throw err;
+  }
 });
 
 export default router;

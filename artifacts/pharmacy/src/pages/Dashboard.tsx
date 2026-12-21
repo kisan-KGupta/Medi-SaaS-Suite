@@ -47,7 +47,7 @@ function StatCard({
         <div className="flex items-start justify-between">
           <div className="space-y-1 min-w-0 flex-1">
             <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{title}</p>
-            <p className={`text-2xl md:text-3xl font-bold tracking-tight truncate ${valueColor ?? "text-foreground"}`}>
+            <p className={`text-2xl md:text-3xl font-bold tracking-tight tabular-nums truncate ${valueColor ?? "text-foreground"}`}>
               {value}
             </p>
             {sub && <p className="text-xs text-muted-foreground">{sub}</p>}

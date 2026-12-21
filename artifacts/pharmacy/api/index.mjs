@@ -46242,7 +46242,7 @@ var health_default = router;
 
 // src/routes/auth.ts
 var import_express2 = __toESM(require_express2(), 1);
-import { randomBytes as randomBytes2, scryptSync as scryptSync2, timingSafeEqual, createHmac } from "crypto";
+import { randomBytes as randomBytes2, scryptSync as scryptSync2, timingSafeEqual, createHmac, createHash } from "crypto";
 
 // ../../node_modules/.pnpm/pg@8.20.0/node_modules/pg/esm/index.mjs
 var import_lib = __toESM(require_lib5(), 1);
@@ -46570,6 +46570,7 @@ import path from "path";
 // ../../lib/db/src/schema/index.ts
 var schema_exports = {};
 __export(schema_exports, {
+  auditLogsTable: () => auditLogsTable,
   categoriesTable: () => categoriesTable,
   customersTable: () => customersTable,
   insertCategorySchema: () => insertCategorySchema,
@@ -46586,6 +46587,7 @@ __export(schema_exports, {
   insertSupplierSchema: () => insertSupplierSchema,
   insertUserSchema: () => insertUserSchema,
   medicinesTable: () => medicinesTable,
+  passwordResetTokensTable: () => passwordResetTokensTable,
   permissionsTable: () => permissionsTable,
   pharmaciesTable: () => pharmaciesTable,
   pharmacyStatusEnum: () => pharmacyStatusEnum,
@@ -46597,6 +46599,7 @@ __export(schema_exports, {
   rolesTable: () => rolesTable,
   saleItemsTable: () => saleItemsTable,
   salesTable: () => salesTable,
+  stockMovementsTable: () => stockMovementsTable,
   subscriptionStatusEnum: () => subscriptionStatusEnum,
   subscriptionsTable: () => subscriptionsTable,
   suppliersTable: () => suppliersTable,
@@ -58230,6 +58233,8 @@ var salesTable = pgTable(
     totalAmount: numeric("total_amount", { precision: 12, scale: 2 }).notNull(),
     paidAmount: numeric("paid_amount", { precision: 12, scale: 2 }).notNull().default("0"),
     isCredit: boolean("is_credit").notNull().default(false),
+    paymentMethod: text("payment_method").notNull().default("CASH"),
+    status: text("status").notNull().default("COMPLETED"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
   },
   (table) => [
@@ -58250,6 +58255,60 @@ var saleItemsTable = pgTable("sale_items", {
 });
 var insertSaleSchema = createInsertSchema(salesTable).omit({ id: true, createdAt: true });
 var insertSaleItemSchema = createInsertSchema(saleItemsTable).omit({ id: true });
+
+// ../../lib/db/src/schema/audit_logs.ts
+init_pg_core();
+var auditLogsTable = pgTable(
+  "audit_logs",
+  {
+    id: serial("id").primaryKey(),
+    pharmacyId: integer("pharmacy_id").references(() => pharmaciesTable.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => usersTable.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id"),
+    details: text("details"),
+    ipAddress: text("ip_address"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("idx_audit_logs_pharmacy_created").on(table.pharmacyId, table.createdAt),
+    index("idx_audit_logs_action").on(table.action)
+  ]
+);
+var passwordResetTokensTable = pgTable("password_reset_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+// ../../lib/db/src/schema/stock_movements.ts
+init_pg_core();
+var stockMovementsTable = pgTable(
+  "stock_movements",
+  {
+    id: serial("id").primaryKey(),
+    pharmacyId: integer("pharmacy_id").notNull().references(() => pharmaciesTable.id, { onDelete: "cascade" }),
+    medicineId: integer("medicine_id").notNull().references(() => medicinesTable.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => usersTable.id, { onDelete: "set null" }),
+    type: text("type").notNull(),
+    // PURCHASE | SALE | ADJUSTMENT | RETURN | VOID
+    quantityDelta: integer("quantity_delta").notNull(),
+    previousQuantity: integer("previous_quantity").notNull(),
+    newQuantity: integer("new_quantity").notNull(),
+    referenceType: text("reference_type"),
+    // sale | purchase | manual
+    referenceId: integer("reference_id"),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [
+    index("idx_stock_movements_pharmacy_med").on(table.pharmacyId, table.medicineId)
+  ]
+);
 
 // ../../lib/db/src/index.ts
 function resolvePgliteDataDir() {
@@ -58469,7 +58528,7 @@ async function initPgliteSchema(pglite) {
 
     CREATE TABLE IF NOT EXISTS sales (
       id SERIAL PRIMARY KEY,
-      pharmacy_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+      pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
       bill_number TEXT NOT NULL,
       customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
       customer_name TEXT,
@@ -58481,8 +58540,13 @@ async function initPgliteSchema(pglite) {
       total_amount NUMERIC(12, 2) NOT NULL,
       paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
       is_credit BOOLEAN NOT NULL DEFAULT FALSE,
+      payment_method TEXT NOT NULL DEFAULT 'CASH',
+      status TEXT NOT NULL DEFAULT 'COMPLETED',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'CASH';
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'COMPLETED';
 
     CREATE TABLE IF NOT EXISTS sale_items (
       id SERIAL PRIMARY KEY,
@@ -58495,6 +58559,51 @@ async function initPgliteSchema(pglite) {
       vat_percent NUMERIC(5, 2) NOT NULL DEFAULT 0,
       total NUMERIC(12, 2) NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id SERIAL PRIMARY KEY,
+      pharmacy_id INTEGER REFERENCES pharmacies(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT,
+      details TEXT,
+      ip_address TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_movements (
+      id SERIAL PRIMARY KEY,
+      pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+      medicine_id INTEGER NOT NULL REFERENCES medicines(id) ON DELETE CASCADE,
+      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      type TEXT NOT NULL,
+      quantity_delta INTEGER NOT NULL,
+      previous_quantity INTEGER NOT NULL,
+      new_quantity INTEGER NOT NULL,
+      reference_type TEXT,
+      reference_id INTEGER,
+      reason TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_id ON medicines(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_medicines_expiry_date ON medicines(pharmacy_id, expiry_date);
+    CREATE INDEX IF NOT EXISTS idx_sales_pharmacy_date ON sales(pharmacy_id, sale_date);
+    CREATE INDEX IF NOT EXISTS idx_purchases_pharmacy_id ON purchases(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_customers_pharmacy_id ON customers(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_suppliers_pharmacy_id ON suppliers(pharmacy_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_pharmacy_created ON audit_logs(pharmacy_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_pharmacy_med ON stock_movements(pharmacy_id, medicine_id);
   `);
   console.log("\u2713 PGLite schema initialized");
 }
@@ -58660,8 +58769,12 @@ async function initPostgresSchema(poolClient) {
         total_amount NUMERIC(12, 2) NOT NULL,
         paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
         is_credit BOOLEAN NOT NULL DEFAULT FALSE,
+        payment_method TEXT NOT NULL DEFAULT 'CASH',
+        status TEXT NOT NULL DEFAULT 'COMPLETED',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'CASH';
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'COMPLETED';
       CREATE TABLE IF NOT EXISTS sale_items (
         id SERIAL PRIMARY KEY,
         sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
@@ -58673,25 +58786,55 @@ async function initPostgresSchema(poolClient) {
         vat_percent NUMERIC(5, 2) NOT NULL DEFAULT 0,
         total NUMERIC(12, 2) NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id SERIAL PRIMARY KEY,
+        pharmacy_id INTEGER REFERENCES pharmacies(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        action TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT,
+        details TEXT,
+        ip_address TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TIMESTAMPTZ NOT NULL,
+        used_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS stock_movements (
+        id SERIAL PRIMARY KEY,
+        pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+        medicine_id INTEGER NOT NULL REFERENCES medicines(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        type TEXT NOT NULL,
+        quantity_delta INTEGER NOT NULL,
+        previous_quantity INTEGER NOT NULL,
+        new_quantity INTEGER NOT NULL,
+        reference_type TEXT,
+        reference_id INTEGER,
+        reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_id ON medicines(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_medicines_expiry_date ON medicines(pharmacy_id, expiry_date);
+      CREATE INDEX IF NOT EXISTS idx_sales_pharmacy_date ON sales(pharmacy_id, sale_date);
+      CREATE INDEX IF NOT EXISTS idx_purchases_pharmacy_id ON purchases(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_customers_pharmacy_id ON customers(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_suppliers_pharmacy_id ON suppliers(pharmacy_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_pharmacy_created ON audit_logs(pharmacy_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_stock_movements_pharmacy_med ON stock_movements(pharmacy_id, medicine_id);
     `);
     console.log("\u2713 Postgres schema initialized");
   } catch (err) {
     console.error("Postgres schema init notice:", err?.message || err);
   }
 }
-async function seedData() {
-  const {
-    pharmaciesTable: pharmaciesTable3,
-    rolesTable: rolesTable2,
-    permissionsTable: permissionsTable2,
-    rolePermissionsTable: rolePermissionsTable2,
-    plansTable: plansTable2,
-    subscriptionsTable: subscriptionsTable2,
-    usersTable: usersTable2,
-    categoriesTable: categoriesTable2,
-    suppliersTable: suppliersTable2,
-    medicinesTable: medicinesTable2
-  } = schema_exports;
+async function ensureSystemCatalog() {
+  const { permissionsTable: permissionsTable2, plansTable: plansTable2 } = schema_exports;
   const permissionsData = [
     { key: "dashboard.view", name: "View Dashboard", module: "dashboard", description: "Access dashboard stats and sales analytics" },
     { key: "medicine.view", name: "View Medicines", module: "medicines", description: "View medicine list and details" },
@@ -58711,6 +58854,8 @@ async function seedData() {
     { key: "customer.update", name: "Update Customer", module: "customers", description: "Edit customer details and record payments" },
     { key: "supplier.view", name: "View Suppliers", module: "suppliers", description: "View supplier directory" },
     { key: "supplier.create", name: "Create Supplier", module: "suppliers", description: "Add new suppliers" },
+    { key: "supplier.update", name: "Update Supplier", module: "suppliers", description: "Edit supplier details" },
+    { key: "supplier.delete", name: "Delete Supplier", module: "suppliers", description: "Remove suppliers" },
     { key: "report.view", name: "View Analytics", module: "reports", description: "View financial reports and top medicine sales" },
     { key: "staff.view", name: "View Staff", module: "staff", description: "View list of pharmacy users" },
     { key: "staff.create", name: "Create Staff", module: "staff", description: "Create staff user accounts" },
@@ -58731,45 +58876,73 @@ async function seedData() {
     permMap.set(p.key, p.id);
   }
   const plansData = [
-    { id: "starter", name: "Starter", description: "Small retail pharmacy", priceMonthly: "29.00", priceYearly: "24.00", features: ["1 Location", "Up to 3 Staff Accounts", "POS & Billing", "Inventory Tracking"] },
-    { id: "professional", name: "Professional", description: "Growing pharmacy with full RBAC", priceMonthly: "59.00", priceYearly: "49.00", features: ["1 Location", "Unlimited Staff", "Dynamic RBAC", "POS & Expiry Alerts", "Analytics"] },
-    { id: "business", name: "Business", description: "High-volume pharmacy chain", priceMonthly: "99.00", priceYearly: "79.00", features: ["Multi-Location Ready", "Unlimited Staff & Roles", "SLA Guarantee", "Custom Branding"] }
+    { id: "starter", name: "Starter", description: "Small retail pharmacy", priceMonthly: "1999.00", priceYearly: "19990.00", features: ["1 Location", "Up to 3 Staff Accounts", "POS & Billing", "Inventory Tracking"] },
+    { id: "professional", name: "Professional", description: "Growing pharmacy with full RBAC", priceMonthly: "3999.00", priceYearly: "39990.00", features: ["1 Location", "Unlimited Staff", "Dynamic RBAC", "POS & Expiry Alerts", "Analytics"] },
+    { id: "business", name: "Business", description: "High-volume pharmacy chain", priceMonthly: "7999.00", priceYearly: "79990.00", features: ["Multi-Location Ready", "Unlimited Staff & Roles", "SLA Guarantee", "Custom Branding"] }
   ];
   for (const pl of plansData) {
     await db.insert(plansTable2).values(pl).onConflictDoNothing();
   }
-  const [pharmacy] = await db.insert(pharmaciesTable3).values({
-    name: "Demo Pharmacy",
-    address: "Main Street, Demo City",
-    phone: "+977 9800000000",
-    email: "contact@medisaas.app",
-    status: "ACTIVE"
-  }).onConflictDoNothing().returning();
-  const pharmId = pharmacy ? pharmacy.id : 1;
-  await db.insert(subscriptionsTable2).values({
-    pharmacyId: pharmId,
-    planId: "professional",
-    status: "ACTIVE"
-  }).onConflictDoNothing();
-  const [adminRole] = await db.insert(rolesTable2).values({
-    pharmacyId: pharmId,
-    name: "Pharmacy Admin",
-    description: "Full administrative access to all pharmacy operations and staff settings",
-    isSystem: true
-  }).onConflictDoNothing().returning();
-  const [cashierRole] = await db.insert(rolesTable2).values({
-    pharmacyId: pharmId,
-    name: "Cashier",
-    description: "Process checkout sales and view basic customer profiles",
-    isSystem: true
-  }).onConflictDoNothing().returning();
+  return permMap;
+}
+async function seedData() {
+  const {
+    pharmaciesTable: pharmaciesTable3,
+    rolesTable: rolesTable2,
+    rolePermissionsTable: rolePermissionsTable2,
+    subscriptionsTable: subscriptionsTable2,
+    usersTable: usersTable2,
+    categoriesTable: categoriesTable2,
+    suppliersTable: suppliersTable2,
+    medicinesTable: medicinesTable2
+  } = schema_exports;
+  const permMap = await ensureSystemCatalog();
+  const shouldSeedDemo = process.env.NODE_ENV !== "production" || process.env.ENABLE_DEMO_ACCOUNTS === "true";
+  if (!shouldSeedDemo) {
+    return;
+  }
+  const existingPharms = await db.select().from(pharmaciesTable3).limit(1);
+  let pharmId = existingPharms[0]?.id;
+  if (!pharmId) {
+    const [pharmacy] = await db.insert(pharmaciesTable3).values({
+      name: "Demo Pharmacy",
+      address: "Main Street, Butwal, Nepal",
+      phone: "+977 9800000000",
+      email: "contact@pharmora.app",
+      status: "ACTIVE"
+    }).returning();
+    pharmId = pharmacy.id;
+    await db.insert(subscriptionsTable2).values({
+      pharmacyId: pharmId,
+      planId: "professional",
+      status: "ACTIVE"
+    }).onConflictDoNothing();
+  }
   const existingRoles = await db.select().from(rolesTable2).where(eq(rolesTable2.pharmacyId, pharmId));
-  const adminRoleId = adminRole?.id ?? existingRoles.find((r) => r.name === "Pharmacy Admin")?.id ?? 1;
-  const cashierRoleId = cashierRole?.id ?? existingRoles.find((r) => r.name === "Cashier")?.id ?? 2;
+  let adminRoleId = existingRoles.find((r) => r.name === "Pharmacy Admin")?.id;
+  if (!adminRoleId) {
+    const [adminRole] = await db.insert(rolesTable2).values({
+      pharmacyId: pharmId,
+      name: "Pharmacy Admin",
+      description: "Full administrative access to all pharmacy operations and staff settings",
+      isSystem: true
+    }).returning();
+    adminRoleId = adminRole.id;
+  }
+  let cashierRoleId = existingRoles.find((r) => r.name === "Cashier")?.id;
+  if (!cashierRoleId) {
+    const [cashierRole] = await db.insert(rolesTable2).values({
+      pharmacyId: pharmId,
+      name: "Cashier",
+      description: "Process checkout sales and view basic customer profiles",
+      isSystem: true
+    }).returning();
+    cashierRoleId = cashierRole.id;
+  }
   for (const permId of permMap.values()) {
     await db.insert(rolePermissionsTable2).values({ roleId: adminRoleId, permissionId: permId }).onConflictDoNothing();
   }
-  const cashierKeys = ["dashboard.view", "sale.view", "sale.create", "customer.view", "customer.create"];
+  const cashierKeys = ["dashboard.view", "medicine.view", "sale.view", "sale.create", "customer.view", "customer.create"];
   for (const key of cashierKeys) {
     const permId = permMap.get(key);
     if (permId) {
@@ -58781,14 +58954,12 @@ async function seedData() {
     await db.insert(usersTable2).values({
       pharmacyId: null,
       username: "superadmin",
-      passwordHash: hashPassword("admin123"),
+      passwordHash: hashPassword(process.env.SUPERADMIN_PASSWORD || "admin123"),
       name: "SaaS Super Admin",
       role: "admin",
       isSuperAdmin: true,
       status: "ACTIVE"
     });
-  } else {
-    await db.update(usersTable2).set({ passwordHash: hashPassword("admin123"), status: "ACTIVE" }).where(eq(usersTable2.id, superadmin.id));
   }
   const [adminUser] = await db.select().from(usersTable2).where(eq(usersTable2.username, "admin"));
   if (!adminUser) {
@@ -58802,8 +58973,6 @@ async function seedData() {
       isSuperAdmin: false,
       status: "ACTIVE"
     });
-  } else {
-    await db.update(usersTable2).set({ pharmacyId: pharmId, roleId: adminRoleId, passwordHash: hashPassword("admin123"), status: "ACTIVE" }).where(eq(usersTable2.id, adminUser.id));
   }
   const [cashierUser] = await db.select().from(usersTable2).where(eq(usersTable2.username, "cashier"));
   if (!cashierUser) {
@@ -58817,8 +58986,6 @@ async function seedData() {
       isSuperAdmin: false,
       status: "ACTIVE"
     });
-  } else {
-    await db.update(usersTable2).set({ pharmacyId: pharmId, roleId: cashierRoleId, passwordHash: hashPassword("cashier123"), status: "ACTIVE" }).where(eq(usersTable2.id, cashierUser.id));
   }
   const existingMeds = await db.select().from(medicinesTable2).limit(1);
   if (existingMeds.length === 0) {
@@ -58860,6 +59027,42 @@ async function seedData() {
   console.log("\u2713 Seeded PGLite demo users, roles, plans, and inventory");
 }
 
+// src/lib/logger.ts
+var import_pino = __toESM(require_pino(), 1);
+var isProduction = process.env.NODE_ENV === "production" || Boolean(process.env.RAILWAY_ENVIRONMENT) || Boolean(process.env.RAILWAY_SERVICE_NAME) || !process.stdout?.isTTY;
+var logger = (0, import_pino.default)({
+  level: process.env.LOG_LEVEL ?? "info",
+  redact: [
+    "req.headers.authorization",
+    "req.headers.cookie",
+    "res.headers['set-cookie']"
+  ],
+  ...isProduction ? {} : {
+    transport: {
+      target: "pino-pretty",
+      options: { colorize: true }
+    }
+  }
+});
+
+// src/lib/audit.ts
+async function recordAuditLog(event) {
+  try {
+    const serializedDetails = event.details === void 0 ? null : typeof event.details === "string" ? event.details : JSON.stringify(event.details);
+    await db.insert(auditLogsTable).values({
+      pharmacyId: event.pharmacyId ?? null,
+      userId: event.userId ?? null,
+      action: event.action,
+      entityType: event.entityType,
+      entityId: event.entityId !== void 0 && event.entityId !== null ? String(event.entityId) : null,
+      details: serializedDetails,
+      ipAddress: event.ipAddress ?? null
+    });
+  } catch (err) {
+    logger.warn({ err, action: event.action }, "Failed to write audit log");
+  }
+}
+
 // src/routes/auth.ts
 var router2 = (0, import_express2.Router)();
 var SESSION_SECRET = process.env.SESSION_SECRET || (() => {
@@ -58872,6 +59075,15 @@ var TOKEN_TTL_MS = 24 * 60 * 60 * 1e3;
 var tokenStore = /* @__PURE__ */ new Map();
 var revokedTokens = /* @__PURE__ */ new Set();
 var authRateMap = /* @__PURE__ */ new Map();
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of authRateMap.entries()) {
+    if (now > v.resetAt) authRateMap.delete(k);
+  }
+  for (const [t, v] of tokenStore.entries()) {
+    if (now > v.expiresAt) tokenStore.delete(t);
+  }
+}, 15 * 60 * 1e3).unref();
 function checkRateLimit(key, maxAttempts = 15, windowMs = 15 * 60 * 1e3) {
   const now = Date.now();
   const entry = authRateMap.get(key);
@@ -59053,6 +59265,14 @@ router2.post("/auth/login", async (req, res) => {
     }
   }
   if (!user || !valid) {
+    await recordAuditLog({
+      pharmacyId: user?.pharmacyId ?? null,
+      userId: user?.id ?? null,
+      action: "LOGIN_FAILED",
+      entityType: "auth",
+      details: { username },
+      ipAddress: clientIp
+    });
     res.status(401).json({ error: "Invalid username or password" });
     return;
   }
@@ -59067,6 +59287,14 @@ router2.post("/auth/login", async (req, res) => {
   }
   const permissions = await getRolePermissions(user.roleId, user.isSuperAdmin);
   const token = generateToken(user.id);
+  await recordAuditLog({
+    pharmacyId: user.pharmacyId,
+    userId: user.id,
+    action: "LOGIN_SUCCESS",
+    entityType: "auth",
+    entityId: user.id,
+    ipAddress: clientIp
+  });
   res.json({
     user: {
       id: user.id,
@@ -59114,6 +59342,117 @@ router2.post("/auth/logout", requireAuth, async (req, res) => {
     tokenStore.delete(token);
     revokedTokens.add(token);
   }
+  await recordAuditLog({
+    pharmacyId: req.user.pharmacyId,
+    userId: req.user.id,
+    action: "LOGOUT",
+    entityType: "auth",
+    entityId: req.user.id,
+    ipAddress: req.ip || req.socket?.remoteAddress || null
+  });
+  res.json({ success: true });
+});
+router2.post("/auth/change-password", requireAuth, async (req, res) => {
+  const { currentPassword, newPassword } = req.body ?? {};
+  const curr = currentPassword ? String(currentPassword).trim() : "";
+  const nextPw = newPassword ? String(newPassword).trim() : "";
+  if (!curr || !nextPw) {
+    res.status(400).json({ error: "Current password and new password are required." });
+    return;
+  }
+  if (nextPw.length < 6 || nextPw.length > 128) {
+    res.status(400).json({ error: "New password must be between 6 and 128 characters." });
+    return;
+  }
+  if (!verifyPassword(curr, req.user.passwordHash)) {
+    res.status(401).json({ error: "Current password is incorrect." });
+    return;
+  }
+  await db.update(usersTable).set({ passwordHash: hashPassword2(nextPw) }).where(eq(usersTable.id, req.user.id));
+  await recordAuditLog({
+    pharmacyId: req.user.pharmacyId,
+    userId: req.user.id,
+    action: "PASSWORD_CHANGED",
+    entityType: "user",
+    entityId: req.user.id,
+    ipAddress: req.ip || req.socket?.remoteAddress || null
+  });
+  res.json({ success: true });
+});
+router2.post("/auth/forgot-password", async (req, res) => {
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!checkRateLimit(`forgot:${clientIp}`, 5, 15 * 60 * 1e3)) {
+    res.status(429).json({ error: "Too many password reset requests. Please try again later." });
+    return;
+  }
+  const email3 = req.body?.email ? String(req.body.email).trim().toLowerCase() : "";
+  if (!email3) {
+    res.status(400).json({ error: "Email address is required." });
+    return;
+  }
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.username, email3));
+  if (user && user.status === "ACTIVE") {
+    const rawToken = randomBytes2(32).toString("hex");
+    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1e3);
+    await db.insert(passwordResetTokensTable).values({
+      userId: user.id,
+      tokenHash,
+      expiresAt
+    });
+    await recordAuditLog({
+      pharmacyId: user.pharmacyId,
+      userId: user.id,
+      action: "PASSWORD_RESET_REQUESTED",
+      entityType: "auth",
+      entityId: user.id,
+      ipAddress: clientIp
+    });
+  }
+  res.json({
+    success: true,
+    message: "If an account with that email exists, password reset instructions have been issued."
+  });
+});
+router2.post("/auth/reset-password", async (req, res) => {
+  const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!checkRateLimit(`reset:${clientIp}`, 10, 15 * 60 * 1e3)) {
+    res.status(429).json({ error: "Too many reset attempts. Please try again later." });
+    return;
+  }
+  const token = req.body?.token ? String(req.body.token).trim() : "";
+  const newPassword = req.body?.newPassword ? String(req.body.newPassword).trim() : "";
+  if (!token || !newPassword) {
+    res.status(400).json({ error: "Reset token and new password are required." });
+    return;
+  }
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    res.status(400).json({ error: "Password must be between 6 and 128 characters." });
+    return;
+  }
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const [resetRecord] = await db.select().from(passwordResetTokensTable).where(
+    and(
+      eq(passwordResetTokensTable.tokenHash, tokenHash),
+      isNull(passwordResetTokensTable.usedAt),
+      gt(passwordResetTokensTable.expiresAt, /* @__PURE__ */ new Date())
+    )
+  );
+  if (!resetRecord) {
+    res.status(400).json({ error: "Invalid or expired reset token." });
+    return;
+  }
+  await db.transaction(async (tx) => {
+    await tx.update(usersTable).set({ passwordHash: hashPassword2(newPassword) }).where(eq(usersTable.id, resetRecord.userId));
+    await tx.update(passwordResetTokensTable).set({ usedAt: /* @__PURE__ */ new Date() }).where(eq(passwordResetTokensTable.id, resetRecord.id));
+  });
+  await recordAuditLog({
+    userId: resetRecord.userId,
+    action: "PASSWORD_RESET_COMPLETED",
+    entityType: "auth",
+    entityId: resetRecord.userId,
+    ipAddress: clientIp
+  });
   res.json({ success: true });
 });
 
@@ -59168,13 +59507,17 @@ async function subscriptionCheckMiddleware(req, res, next) {
   }
   const pharmacyId = req.pharmacyId ?? user?.pharmacyId;
   if (!pharmacyId) {
-    next();
+    res.status(403).json({ error: "Forbidden: Account is not associated with any pharmacy tenant." });
     return;
   }
   try {
-    const [pharmacy] = await db.select().from(pharmaciesTable).where(eq(pharmaciesTable.id, pharmacyId));
-    if (pharmacy && pharmacy.status === "SUSPENDED") {
-      res.status(403).json({ error: "Pharmacy account is suspended by SaaS Administrator." });
+    const [pharmacy] = await db.select({ id: pharmaciesTable.id, status: pharmaciesTable.status }).from(pharmaciesTable).where(eq(pharmaciesTable.id, pharmacyId));
+    if (!pharmacy) {
+      res.status(403).json({ error: "Pharmacy tenant not found." });
+      return;
+    }
+    if (pharmacy.status === "SUSPENDED" || pharmacy.status === "INACTIVE") {
+      res.status(403).json({ error: "Pharmacy account is suspended or inactive. Contact support." });
       return;
     }
     const [sub] = await db.select().from(subscriptionsTable).where(eq(subscriptionsTable.pharmacyId, pharmacyId));
@@ -59183,9 +59526,18 @@ async function subscriptionCheckMiddleware(req, res, next) {
         res.status(403).json({ error: "Pharmacy subscription is suspended or cancelled." });
         return;
       }
+      if (sub.status === "EXPIRED") {
+        res.status(403).json({ error: "Pharmacy subscription has expired. Please renew your plan." });
+        return;
+      }
+      if (sub.endDate && new Date(sub.endDate).getTime() < Date.now()) {
+        await db.update(subscriptionsTable).set({ status: "EXPIRED" }).where(eq(subscriptionsTable.id, sub.id));
+        res.status(403).json({ error: "Your free trial or subscription has expired. Please renew your plan." });
+        return;
+      }
     }
     next();
-  } catch (err) {
+  } catch {
     res.status(503).json({ error: "Service unavailable while verifying subscription status." });
   }
 }
@@ -59346,7 +59698,40 @@ router4.get("/medicines", requireAuth, subscriptionCheckMiddleware, requirePermi
     const cutoffStr = cutoff.toISOString().split("T")[0];
     rows = rows.filter((r) => r.expiryDate <= cutoffStr);
   }
-  const results = await Promise.all(rows.map(enrichMedicine));
+  const catIds = [...new Set(rows.map((r) => r.categoryId).filter(Boolean))];
+  const supIds = [...new Set(rows.map((r) => r.supplierId).filter(Boolean))];
+  const catMap = /* @__PURE__ */ new Map();
+  if (catIds.length > 0) {
+    const cats = await db.select({ id: categoriesTable.id, name: categoriesTable.name }).from(categoriesTable).where(inArray(categoriesTable.id, catIds));
+    for (const c of cats) catMap.set(c.id, c.name);
+  }
+  const supMap = /* @__PURE__ */ new Map();
+  if (supIds.length > 0) {
+    const sups = await db.select({ id: suppliersTable.id, name: suppliersTable.name }).from(suppliersTable).where(inArray(suppliersTable.id, supIds));
+    for (const s of sups) supMap.set(s.id, s.name);
+  }
+  const results = rows.map((row2) => ({
+    id: row2.id,
+    pharmacyId: row2.pharmacyId,
+    name: row2.name,
+    genericName: row2.genericName,
+    brandName: row2.brandName,
+    categoryId: row2.categoryId,
+    categoryName: row2.categoryId ? catMap.get(row2.categoryId) ?? null : null,
+    batchNumber: row2.batchNumber,
+    barcode: row2.barcode,
+    expiryDate: row2.expiryDate,
+    quantity: row2.quantity,
+    purchasePrice: parseFloat(row2.purchasePrice),
+    sellingPrice: parseFloat(row2.sellingPrice),
+    vatPercent: parseFloat(row2.vatPercent),
+    supplierId: row2.supplierId,
+    supplierName: row2.supplierId ? supMap.get(row2.supplierId) ?? null : null,
+    storageLocation: row2.storageLocation,
+    reorderLevel: row2.reorderLevel,
+    expiryStatus: getExpiryStatus(row2.expiryDate),
+    createdAt: row2.createdAt.toISOString()
+  }));
   res.json(results);
 });
 router4.post("/medicines", requireAuth, subscriptionCheckMiddleware, requirePermission("medicine.create"), async (req, res) => {
@@ -59434,6 +59819,73 @@ router4.delete("/medicines/:id", requireAuth, subscriptionCheckMiddleware, requi
   }
   await db.delete(medicinesTable).where(and(...conditions));
   res.sendStatus(204);
+});
+router4.post("/medicines/:id/adjust", requireAuth, subscriptionCheckMiddleware, requirePermission("inventory.adjust"), async (req, res) => {
+  const medId = Number(req.params.id);
+  if (!Number.isInteger(medId) || medId <= 0) {
+    res.status(400).json({ error: "Invalid medicine ID" });
+    return;
+  }
+  const delta = Number(req.body?.delta);
+  const reason = req.body?.reason ? String(req.body.reason).trim() : "Manual stock adjustment";
+  if (!Number.isInteger(delta) || delta === 0) {
+    res.status(400).json({ error: "Adjustment delta must be a non-zero integer" });
+    return;
+  }
+  const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
+  try {
+    const updated = await db.transaction(async (tx) => {
+      const conds = [eq(medicinesTable.id, medId)];
+      if (!req.user.isSuperAdmin && pharmacyId) {
+        conds.push(eq(medicinesTable.pharmacyId, pharmacyId));
+      }
+      const [med] = await tx.select().from(medicinesTable).where(and(...conds));
+      if (!med) throw new Error("NOT_FOUND:Medicine not found");
+      const newQty = med.quantity + delta;
+      if (newQty < 0) {
+        throw new Error(`BAD_REQUEST:Stock cannot go below zero (current: ${med.quantity})`);
+      }
+      const [row2] = await tx.update(medicinesTable).set({ quantity: newQty }).where(and(...conds)).returning();
+      await tx.insert(stockMovementsTable).values({
+        pharmacyId: med.pharmacyId,
+        medicineId: med.id,
+        userId: req.user.id,
+        type: "ADJUSTMENT",
+        quantityDelta: delta,
+        previousQuantity: med.quantity,
+        newQuantity: newQty,
+        referenceType: "manual",
+        reason
+      });
+      return row2;
+    });
+    await recordAuditLog({
+      pharmacyId: updated.pharmacyId,
+      userId: req.user.id,
+      action: "STOCK_ADJUSTED",
+      entityType: "medicine",
+      entityId: updated.id,
+      details: { delta, reason, newQuantity: updated.quantity },
+      ipAddress: req.ip || null
+    });
+    res.json(await enrichMedicine(updated));
+  } catch (err) {
+    if (typeof err?.message === "string") {
+      if (err.message.startsWith("NOT_FOUND:")) {
+        res.status(404).json({ error: err.message.slice("NOT_FOUND:".length) });
+        return;
+      }
+      if (err.message.startsWith("BAD_REQUEST:")) {
+        res.status(400).json({ error: err.message.slice("BAD_REQUEST:".length) });
+        return;
+      }
+    }
+    throw err;
+  }
 });
 var medicines_default = router4;
 
@@ -59653,12 +60105,26 @@ router6.post("/purchases", requireAuth, subscriptionCheckMiddleware, requirePerm
         if (!req.user.isSuperAdmin) {
           updateConds.push(eq(medicinesTable.pharmacyId, activePharmacyId));
         }
-        await tx.update(medicinesTable).set({
+        const [updatedMed] = await tx.update(medicinesTable).set({
           quantity: sql`${medicinesTable.quantity} + ${item.quantity}`,
           batchNumber: item.batchNumber,
           expiryDate: item.expiryDate,
           purchasePrice: String(item.purchasePrice)
-        }).where(and(...updateConds));
+        }).where(and(...updateConds)).returning({ id: medicinesTable.id, quantity: medicinesTable.quantity });
+        if (updatedMed) {
+          await tx.insert(stockMovementsTable).values({
+            pharmacyId: activePharmacyId,
+            medicineId: item.medicineId,
+            userId: req.user.id,
+            type: "PURCHASE",
+            quantityDelta: item.quantity,
+            previousQuantity: updatedMed.quantity - item.quantity,
+            newQuantity: updatedMed.quantity,
+            referenceType: "purchase",
+            referenceId: created.id,
+            reason: `Purchase ${purchaseData.invoiceNumber}`
+          });
+        }
       }
       return created;
     });
@@ -59711,6 +60177,8 @@ async function enrichSale(row2) {
     totalAmount: parseFloat(row2.totalAmount),
     paidAmount: parseFloat(row2.paidAmount),
     isCredit: row2.isCredit,
+    paymentMethod: row2.paymentMethod,
+    status: row2.status,
     items: items.map((item) => ({
       id: item.id,
       medicineId: item.medicineId,
@@ -59791,6 +60259,7 @@ router7.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissi
       let subtotal = 0;
       let vatAmount = 0;
       const saleItems = [];
+      const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       for (const item of items) {
         const medConditions = [eq(medicinesTable.id, item.medicineId)];
         if (!req.user.isSuperAdmin && activePharmacyId) {
@@ -59799,6 +60268,9 @@ router7.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissi
         const [med] = await tx.select().from(medicinesTable).where(and(...medConditions));
         if (!med) {
           throw new Error(`BAD_REQUEST:Medicine ${item.medicineId} not found in pharmacy inventory`);
+        }
+        if (med.expiryDate < today) {
+          throw new Error(`BAD_REQUEST:Cannot sell expired medicine ${med.name} (expired ${med.expiryDate})`);
         }
         if (med.quantity < item.quantity) {
           throw new Error(`BAD_REQUEST:Insufficient stock for ${med.name}`);
@@ -59815,7 +60287,6 @@ router7.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissi
       const totalAmount = Math.max(0, subtotal + vatAmount - discountAmount);
       const paidAmount = Math.max(0, saleData.paidAmount ?? totalAmount);
       const isCredit = saleData.isCredit ?? false;
-      const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
       const [createdSale] = await tx.insert(salesTable).values({
         pharmacyId: activePharmacyId,
         billNumber: generateBillNumber(activePharmacyId),
@@ -59848,10 +60319,22 @@ router7.post("/sales", requireAuth, subscriptionCheckMiddleware, requirePermissi
         if (!req.user.isSuperAdmin && activePharmacyId) {
           decConds.push(eq(medicinesTable.pharmacyId, activePharmacyId));
         }
-        const [decremented] = await tx.update(medicinesTable).set({ quantity: sql`${medicinesTable.quantity} - ${si.qty}` }).where(and(...decConds)).returning({ id: medicinesTable.id });
+        const [decremented] = await tx.update(medicinesTable).set({ quantity: sql`${medicinesTable.quantity} - ${si.qty}` }).where(and(...decConds)).returning({ id: medicinesTable.id, quantity: medicinesTable.quantity });
         if (!decremented) {
           throw new Error(`BAD_REQUEST:Insufficient stock for ${si.name}`);
         }
+        await tx.insert(stockMovementsTable).values({
+          pharmacyId: activePharmacyId,
+          medicineId: si.medicineId,
+          userId: req.user.id,
+          type: "SALE",
+          quantityDelta: -si.qty,
+          previousQuantity: decremented.quantity + si.qty,
+          newQuantity: decremented.quantity,
+          referenceType: "sale",
+          referenceId: createdSale.id,
+          reason: `Sale ${createdSale.billNumber}`
+        });
       }
       if (isCredit && saleData.customerId) {
         const creditDue = totalAmount - paidAmount;
@@ -59891,6 +60374,77 @@ router7.get("/sales/:id", requireAuth, subscriptionCheckMiddleware, requirePermi
     return;
   }
   res.json(await enrichSale(row2));
+});
+router7.post("/sales/:id/cancel", requireAuth, subscriptionCheckMiddleware, requirePermission("sale.cancel"), async (req, res) => {
+  const saleId = Number(req.params.id);
+  if (!Number.isInteger(saleId) || saleId <= 0) {
+    res.status(400).json({ error: "Invalid sale ID" });
+    return;
+  }
+  const pharmacyId = req.user.pharmacyId;
+  if (!req.user.isSuperAdmin && !pharmacyId) {
+    res.status(403).json({ error: "Pharmacy tenant missing" });
+    return;
+  }
+  try {
+    const cancelled = await db.transaction(async (tx) => {
+      const conds = [eq(salesTable.id, saleId)];
+      if (!req.user.isSuperAdmin && pharmacyId) {
+        conds.push(eq(salesTable.pharmacyId, pharmacyId));
+      }
+      const [sale] = await tx.select().from(salesTable).where(and(...conds));
+      if (!sale) throw new Error("NOT_FOUND:Sale not found");
+      if (sale.status === "CANCELLED") throw new Error("BAD_REQUEST:Sale is already cancelled");
+      const items = await tx.select().from(saleItemsTable).where(eq(saleItemsTable.saleId, sale.id));
+      for (const item of items) {
+        const [updatedMed] = await tx.update(medicinesTable).set({ quantity: sql`${medicinesTable.quantity} + ${item.quantity}` }).where(and(eq(medicinesTable.id, item.medicineId), eq(medicinesTable.pharmacyId, sale.pharmacyId))).returning({ id: medicinesTable.id, quantity: medicinesTable.quantity });
+        if (updatedMed) {
+          await tx.insert(stockMovementsTable).values({
+            pharmacyId: sale.pharmacyId,
+            medicineId: item.medicineId,
+            userId: req.user.id,
+            type: "VOID",
+            quantityDelta: item.quantity,
+            previousQuantity: updatedMed.quantity - item.quantity,
+            newQuantity: updatedMed.quantity,
+            referenceType: "sale",
+            referenceId: sale.id,
+            reason: `Voided sale ${sale.billNumber}`
+          });
+        }
+      }
+      if (sale.isCredit && sale.customerId) {
+        const creditDue = Math.max(0, parseFloat(sale.totalAmount) - parseFloat(sale.paidAmount));
+        if (creditDue > 0) {
+          await tx.update(customersTable).set({ creditBalance: sql`GREATEST(0, ${customersTable.creditBalance} - ${creditDue})` }).where(and(eq(customersTable.id, sale.customerId), eq(customersTable.pharmacyId, sale.pharmacyId)));
+        }
+      }
+      const [updatedSale] = await tx.update(salesTable).set({ status: "CANCELLED" }).where(eq(salesTable.id, sale.id)).returning();
+      return updatedSale;
+    });
+    await recordAuditLog({
+      pharmacyId: cancelled.pharmacyId,
+      userId: req.user.id,
+      action: "SALE_CANCELLED",
+      entityType: "sale",
+      entityId: cancelled.id,
+      details: { billNumber: cancelled.billNumber },
+      ipAddress: req.ip || null
+    });
+    res.json(await enrichSale(cancelled));
+  } catch (err) {
+    if (typeof err?.message === "string") {
+      if (err.message.startsWith("NOT_FOUND:")) {
+        res.status(404).json({ error: err.message.slice("NOT_FOUND:".length) });
+        return;
+      }
+      if (err.message.startsWith("BAD_REQUEST:")) {
+        res.status(400).json({ error: err.message.slice("BAD_REQUEST:".length) });
+        return;
+      }
+    }
+    throw err;
+  }
 });
 var sales_default = router7;
 
@@ -60046,9 +60600,9 @@ router9.get("/dashboard/summary", requireAuth, subscriptionCheckMiddleware, requ
   const monthAgo = toDateString(new Date(now.getTime() - 30 * 864e5));
   const in30 = toDateString(new Date(now.getTime() + 30 * 864e5));
   const [todayRes, weeklyRes, monthlyRes, totalMedRes, lowStockRes, expiringRes, expiredRes, invValueRes] = await Promise.all([
-    db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales, COALESCE(SUM(total_amount)-SUM(discount_amount),0) as profit FROM sales WHERE pharmacy_id = ${pharmacyId} AND sale_date = ${today}`),
-    db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND sale_date >= ${weekAgo}`),
-    db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND sale_date >= ${monthAgo}`),
+    db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales, COALESCE(SUM(total_amount)-SUM(discount_amount),0) as profit FROM sales WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date = ${today}`),
+    db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date >= ${weekAgo}`),
+    db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date >= ${monthAgo}`),
     db.execute(sql`SELECT COUNT(*) as count FROM medicines WHERE pharmacy_id = ${pharmacyId}`),
     db.execute(sql`SELECT COUNT(*) as count FROM medicines WHERE pharmacy_id = ${pharmacyId} AND quantity <= reorder_level`),
     db.execute(sql`SELECT COUNT(*) as count FROM medicines WHERE pharmacy_id = ${pharmacyId} AND expiry_date >= ${today} AND expiry_date <= ${in30}`),
@@ -60076,7 +60630,7 @@ router9.get("/dashboard/sales-chart", requireAuth, subscriptionCheckMiddleware, 
       COALESCE(SUM(total_amount), 0) as sales,
       COALESCE(SUM(total_amount - discount_amount - vat_amount), 0) as profit
     FROM sales
-    WHERE pharmacy_id = ${pharmacyId} AND sale_date >= (CURRENT_DATE - INTERVAL '30 days')
+    WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date >= (CURRENT_DATE - INTERVAL '30 days')
     GROUP BY sale_date
     ORDER BY sale_date ASC
   `);
@@ -60098,7 +60652,7 @@ router9.get("/dashboard/top-medicines", requireAuth, subscriptionCheckMiddleware
       SUM(si.total) as revenue
     FROM sale_items si
     JOIN sales s ON s.id = si.sale_id
-    WHERE s.pharmacy_id = ${pharmacyId} AND s.sale_date >= (CURRENT_DATE - INTERVAL '30 days')
+    WHERE s.pharmacy_id = ${pharmacyId} AND s.status <> 'CANCELLED' AND s.sale_date >= (CURRENT_DATE - INTERVAL '30 days')
     GROUP BY si.medicine_id, si.medicine_name
     ORDER BY quantity_sold DESC
     LIMIT 10
@@ -60550,10 +61104,10 @@ router11.get("/pharmacy/settings", requireAuth, async (req, res) => {
   const pharmacyId = req.pharmacyId;
   if (!pharmacyId) {
     res.json({
-      name: "Medi-SaaS Platform",
+      name: "AushadhiOS Platform",
       address: "Cloud Workspace",
       phone: "",
-      email: "support@medisaas.app",
+      email: "support@pharmora.app",
       logo: ""
     });
     return;
@@ -60564,6 +61118,30 @@ router11.get("/pharmacy/settings", requireAuth, async (req, res) => {
     return;
   }
   res.json(pharmacy);
+});
+router11.get("/pharmacy/subscription", requireAuth, async (req, res) => {
+  const pharmacyId = req.user.pharmacyId;
+  if (!pharmacyId) {
+    res.json({ status: "ACTIVE", planId: "platform", planName: "Super Admin" });
+    return;
+  }
+  const [sub] = await db.select().from(subscriptionsTable).where(eq(subscriptionsTable.pharmacyId, pharmacyId));
+  if (!sub) {
+    res.json({ status: "TRIAL", planId: "professional", planName: "Professional (Trial)" });
+    return;
+  }
+  const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, sub.planId));
+  res.json({
+    id: sub.id,
+    planId: sub.planId,
+    planName: plan?.name ?? sub.planId,
+    priceMonthly: plan?.priceMonthly ?? "0.00",
+    priceYearly: plan?.priceYearly ?? "0.00",
+    features: plan?.features ?? [],
+    status: sub.status,
+    startDate: sub.startDate.toISOString(),
+    endDate: sub.endDate ? sub.endDate.toISOString() : null
+  });
 });
 router11.patch("/pharmacy/settings", requireAuth, subscriptionCheckMiddleware, requirePermission("settings.update"), async (req, res) => {
   const pharmacyId = req.pharmacyId;
@@ -60749,6 +61327,15 @@ router11.patch("/saas/pharmacies/:id/status", requireAuth, requireSuperAdmin, as
   } else if (status === "ACTIVE") {
     await db.update(subscriptionsTable).set({ status: "ACTIVE" }).where(eq(subscriptionsTable.pharmacyId, pharmacyId));
   }
+  await recordAuditLog({
+    pharmacyId,
+    userId: req.user?.id ?? null,
+    action: "PHARMACY_STATUS_CHANGED",
+    entityType: "pharmacy",
+    entityId: pharmacyId,
+    details: { status },
+    ipAddress: req.ip || null
+  });
   res.json(pharmacy);
 });
 router11.get("/saas/plans", requireAuth, requireSuperAdmin, async (_req, res) => {
@@ -60801,65 +61388,110 @@ router11.get("/saas/subscriptions", requireAuth, requireSuperAdmin, async (_req,
   );
   res.json(results);
 });
+router11.patch("/saas/subscriptions/:id", requireAuth, requireSuperAdmin, async (req, res) => {
+  const subId = parsePositiveInt2(req.params.id);
+  if (!subId) {
+    res.status(400).json({ error: "Invalid subscription ID" });
+    return;
+  }
+  const { planId, status, endDate } = req.body ?? {};
+  const updates = {};
+  if (planId !== void 0) {
+    const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, String(planId)));
+    if (!plan) {
+      res.status(400).json({ error: "Invalid planId" });
+      return;
+    }
+    updates.planId = plan.id;
+  }
+  if (status !== void 0) {
+    if (!["TRIAL", "ACTIVE", "EXPIRED", "SUSPENDED", "CANCELLED"].includes(status)) {
+      res.status(400).json({ error: "Invalid subscription status" });
+      return;
+    }
+    updates.status = status;
+  }
+  if (endDate !== void 0) {
+    updates.endDate = endDate ? new Date(endDate) : null;
+  }
+  if (Object.keys(updates).length === 0) {
+    res.status(400).json({ error: "No valid fields provided" });
+    return;
+  }
+  const [updated] = await db.update(subscriptionsTable).set(updates).where(eq(subscriptionsTable.id, subId)).returning();
+  if (!updated) {
+    res.status(404).json({ error: "Subscription not found" });
+    return;
+  }
+  await recordAuditLog({
+    pharmacyId: updated.pharmacyId,
+    userId: req.user?.id ?? null,
+    action: "SUBSCRIPTION_UPDATED",
+    entityType: "subscription",
+    entityId: updated.id,
+    details: updates,
+    ipAddress: req.ip || null
+  });
+  res.json(updated);
+});
+router11.get("/audit-logs", requireAuth, subscriptionCheckMiddleware, requirePermission("settings.view"), async (req, res) => {
+  const query = req.user.isSuperAdmin ? db.select().from(auditLogsTable).orderBy(desc(auditLogsTable.createdAt)).limit(100) : db.select().from(auditLogsTable).where(eq(auditLogsTable.pharmacyId, req.user.pharmacyId)).orderBy(desc(auditLogsTable.createdAt)).limit(100);
+  const logs = await query;
+  res.json(logs);
+});
 var saas_default = router11;
 
 // src/routes/onboarding.ts
 var import_express12 = __toESM(require_express2(), 1);
-
-// src/lib/logger.ts
-var import_pino = __toESM(require_pino(), 1);
-var isProduction = process.env.NODE_ENV === "production" || Boolean(process.env.RAILWAY_ENVIRONMENT) || Boolean(process.env.RAILWAY_SERVICE_NAME) || !process.stdout?.isTTY;
-var logger = (0, import_pino.default)({
-  level: process.env.LOG_LEVEL ?? "info",
-  redact: [
-    "req.headers.authorization",
-    "req.headers.cookie",
-    "res.headers['set-cookie']"
-  ],
-  ...isProduction ? {} : {
-    transport: {
-      target: "pino-pretty",
-      options: { colorize: true }
-    }
-  }
-});
-
-// src/routes/onboarding.ts
 var router12 = (0, import_express12.Router)();
+var TRIAL_DAYS = 14;
+var ALLOWED_TRIAL_PLANS = /* @__PURE__ */ new Set(["starter", "professional", "business"]);
 router12.post("/public/register-pharmacy", async (req, res) => {
   const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
   if (!checkRateLimit(`register:${clientIp}`, 10, 60 * 60 * 1e3)) {
     res.status(429).json({ error: "Too many registration attempts. Please try again later." });
     return;
   }
-  const { adminName, email: email3, password, pharmacyName, address, phone } = req.body ?? {};
+  const { adminName, email: email3, password, pharmacyName, address, phone, planId } = req.body ?? {};
   const trimmedAdminName = adminName ? String(adminName).trim() : "";
   const trimmedPharmacyName = pharmacyName ? String(pharmacyName).trim() : "";
   const normalizedUsername = email3 ? String(email3).trim().toLowerCase() : "";
   const trimmedPassword = password ? String(password).trim() : "";
+  const trimmedAddress = address ? String(address).trim() : null;
+  const trimmedPhone = phone ? String(phone).trim() : null;
+  const selectedPlanId = typeof planId === "string" && ALLOWED_TRIAL_PLANS.has(planId.trim().toLowerCase()) ? planId.trim().toLowerCase() : "professional";
   if (!trimmedAdminName || !normalizedUsername || !trimmedPassword || !trimmedPharmacyName) {
-    res.status(400).json({ error: "All required fields (adminName, email, password, pharmacyName) must be provided." });
+    res.status(400).json({
+      error: "All required fields (adminName, email, password, pharmacyName) must be provided."
+    });
+    return;
+  }
+  if (trimmedAdminName.length > 120 || trimmedPharmacyName.length > 160 || normalizedUsername.length > 160) {
+    res.status(400).json({ error: "Submitted text exceeds maximum allowed length." });
     return;
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedUsername)) {
     res.status(400).json({ error: "Please provide a valid email address." });
     return;
   }
-  if (trimmedPassword.length < 6) {
-    res.status(400).json({ error: "Password must be at least 6 characters." });
+  if (trimmedPassword.length < 6 || trimmedPassword.length > 128) {
+    res.status(400).json({ error: "Password must be between 6 and 128 characters." });
     return;
   }
   try {
-    const [existingUser] = await db.select().from(usersTable).where(eq(usersTable.username, normalizedUsername));
+    await ensureSystemCatalog();
+    const [existingUser] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.username, normalizedUsername));
     if (existingUser) {
-      res.status(400).json({ error: "An account with this email address already exists. Please log in." });
+      res.status(409).json({ error: "An account with this email address already exists. Please sign in." });
       return;
     }
+    const [plan] = await db.select().from(plansTable).where(eq(plansTable.id, selectedPlanId));
+    const finalPlanId = plan ? plan.id : "professional";
     const result = await db.transaction(async (tx) => {
       const [pharmacy] = await tx.insert(pharmaciesTable).values({
         name: trimmedPharmacyName,
-        address: address ? String(address).trim() : null,
-        phone: phone ? String(phone).trim() : null,
+        address: trimmedAddress,
+        phone: trimmedPhone,
         email: normalizedUsername,
         status: "ACTIVE"
       }).returning();
@@ -60876,13 +61508,52 @@ router12.post("/public/register-pharmacy", async (req, res) => {
           permissionId: p.id
         }).onConflictDoNothing();
       }
+      const [pharmacistRole] = await tx.insert(rolesTable).values({
+        pharmacyId: pharmacy.id,
+        name: "Pharmacist",
+        description: "Inventory, medicines, purchases, and POS billing",
+        isSystem: true
+      }).returning();
+      const pharmacistPermKeys = [
+        "dashboard.view",
+        "medicine.view",
+        "medicine.create",
+        "medicine.update",
+        "inventory.view",
+        "inventory.adjust",
+        "sale.view",
+        "sale.create",
+        "sale.return",
+        "purchase.view",
+        "purchase.create",
+        "supplier.view",
+        "customer.view",
+        "customer.create",
+        "customer.update",
+        "report.view"
+      ];
+      for (const p of allPerms) {
+        if (pharmacistPermKeys.includes(p.key)) {
+          await tx.insert(rolePermissionsTable).values({
+            roleId: pharmacistRole.id,
+            permissionId: p.id
+          }).onConflictDoNothing();
+        }
+      }
       const [cashierRole] = await tx.insert(rolesTable).values({
         pharmacyId: pharmacy.id,
         name: "Cashier",
         description: "Checkout POS and basic sales",
         isSystem: true
       }).returning();
-      const cashierPermKeys = ["dashboard.view", "sale.view", "sale.create", "customer.view", "customer.create"];
+      const cashierPermKeys = [
+        "dashboard.view",
+        "medicine.view",
+        "sale.view",
+        "sale.create",
+        "customer.view",
+        "customer.create"
+      ];
       for (const p of allPerms) {
         if (cashierPermKeys.includes(p.key)) {
           await tx.insert(rolePermissionsTable).values({
@@ -60901,18 +61572,66 @@ router12.post("/public/register-pharmacy", async (req, res) => {
         isSuperAdmin: false,
         status: "ACTIVE"
       }).returning();
-      return { pharmacy, adminUser };
+      const trialEndDate = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1e3);
+      const [subscription] = await tx.insert(subscriptionsTable).values({
+        pharmacyId: pharmacy.id,
+        planId: finalPlanId,
+        status: "TRIAL",
+        startDate: /* @__PURE__ */ new Date(),
+        endDate: trialEndDate
+      }).returning();
+      const defaultCategories = [
+        { name: "Tablets & Capsules", description: "Oral solid dosage forms" },
+        { name: "Syrups & Liquids", description: "Oral liquid formulations" },
+        { name: "Injections & IV", description: "Injectable medications" },
+        { name: "Topical & Drops", description: "Creams, ointments, eye/ear drops" }
+      ];
+      for (const cat of defaultCategories) {
+        await tx.insert(categoriesTable).values({
+          pharmacyId: pharmacy.id,
+          name: cat.name,
+          description: cat.description
+        });
+      }
+      return { pharmacy, adminUser, subscription };
+    });
+    await recordAuditLog({
+      pharmacyId: result.pharmacy.id,
+      userId: result.adminUser.id,
+      action: "PHARMACY_REGISTERED",
+      entityType: "pharmacy",
+      entityId: result.pharmacy.id,
+      details: { planId: result.subscription.planId, trialEndDate: result.subscription.endDate },
+      ipAddress: clientIp
     });
     const token = generateToken(result.adminUser.id);
     res.status(201).json({
       success: true,
-      pharmacy: { id: result.pharmacy.id, name: result.pharmacy.name },
-      user: { id: result.adminUser.id, username: result.adminUser.username, name: result.adminUser.name },
+      pharmacy: {
+        id: result.pharmacy.id,
+        name: result.pharmacy.name,
+        status: result.pharmacy.status
+      },
+      user: {
+        id: result.adminUser.id,
+        username: result.adminUser.username,
+        name: result.adminUser.name
+      },
+      subscription: {
+        id: result.subscription.id,
+        planId: result.subscription.planId,
+        status: result.subscription.status,
+        endDate: result.subscription.endDate?.toISOString() ?? null
+      },
       token
     });
   } catch (err) {
+    if (err?.code === "23505") {
+      res.status(409).json({ error: "An account with this email address already exists. Please sign in." });
+      return;
+    }
     logger.error({ err }, "Failed to register pharmacy account");
-    res.status(500).json({ error: "Failed to register pharmacy account." });
+    res.status(500).json({ error: "Failed to register pharmacy account. Please try again." });
   }
 });
 var onboarding_default = router12;
@@ -60948,14 +61667,18 @@ app.use((_req, res, next) => {
   }
   next();
 });
-var ALLOWED_ORIGINS = [
-  /^http:\/\/localhost(:\d+)?$/,
-  /^http:\/\/127\.0\.0\.1(:\d+)?$/,
-  /\.vercel\.app$/,
-  /\.up\.railway\.app$/
-];
+var ALLOWED_ORIGINS = [];
+if (process.env.NODE_ENV !== "production") {
+  ALLOWED_ORIGINS.push(/^http:\/\/localhost(:\d+)?$/, /^http:\/\/127\.0\.0\.1(:\d+)?$/);
+}
+if (process.env.NODE_ENV !== "production" || process.env.ALLOW_VERCEL_PREVIEW === "true") {
+  ALLOWED_ORIGINS.push(/\.vercel\.app$/);
+}
 if (process.env.FRONTEND_URL) {
-  ALLOWED_ORIGINS.push(process.env.FRONTEND_URL);
+  for (const origin of process.env.FRONTEND_URL.split(",")) {
+    const trimmed = origin.trim();
+    if (trimmed) ALLOWED_ORIGINS.push(trimmed);
+  }
 }
 app.use(
   (0, import_cors.default)({
@@ -60994,16 +61717,28 @@ app.use(import_express14.default.urlencoded({ limit: "5mb", extended: true }));
 app.get("/", (_req, res) => {
   res.json({
     status: "ok",
-    service: "Medi-SaaS-Suite API",
+    service: "AushadhiOS SaaS ERP API",
     timestamp: (/* @__PURE__ */ new Date()).toISOString()
   });
 });
-app.get("/api/health", (_req, res) => {
-  res.json({
-    status: "ok",
-    service: "Medi-SaaS-Suite API",
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
-  });
+app.get("/api/health", async (_req, res) => {
+  try {
+    await dbReady;
+    await db.execute(sql`SELECT 1`);
+    res.json({
+      status: "ok",
+      service: "AushadhiOS SaaS ERP API",
+      database: "connected",
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  } catch {
+    res.status(503).json({
+      status: "error",
+      service: "AushadhiOS SaaS ERP API",
+      database: "disconnected",
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  }
 });
 app.use("/api", async (_req, _res, next) => {
   await dbReady;

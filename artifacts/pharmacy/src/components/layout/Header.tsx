@@ -44,7 +44,7 @@ export function Header({ onMenuClick, sidebarHidden = false, onToggleSidebar }: 
   const logoutMutation = useLogout();
   const [location] = useLocation();
 
-  const pageName = PAGE_NAMES[location] ?? (user as any)?.pharmacyName ?? "Medi-SaaS";
+  const pageName = PAGE_NAMES[location] ?? (user as any)?.pharmacyName ?? "AushadhiOS";
 
   const today = new Date().toLocaleDateString("en-NP", {
     weekday: "short",

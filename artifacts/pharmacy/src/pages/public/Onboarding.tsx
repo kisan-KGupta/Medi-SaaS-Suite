@@ -5,6 +5,7 @@ import { PublicFooter } from "@/components/public/PublicFooter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
+import { customFetch } from "@workspace/api-client-react";
 import {
   User,
   Building,
@@ -72,7 +73,7 @@ export default function Onboarding() {
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/public/register-pharmacy", {
+      const data = await customFetch<any>("/api/public/register-pharmacy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -85,24 +86,13 @@ export default function Onboarding() {
         }),
       });
 
-      const rawText = await res.text();
-      let data: any = {};
-      try {
-        data = rawText ? JSON.parse(rawText) : {};
-      } catch {
-        data = {};
-      }
-      if (!res.ok) {
-        throw new Error(data.error || `Registration failed (${res.status})`);
-      }
-
       // Automatically log in with received token
-      if (data.token) {
+      if (data?.token) {
         login(data.token);
       }
       setStep(3);
     } catch (err: any) {
-      setErrorMsg(err.message || "An unexpected error occurred.");
+      setErrorMsg(err?.data?.error || err?.message || "An unexpected error occurred.");
     } finally {
       setLoading(false);
     }
@@ -277,7 +267,7 @@ export default function Onboarding() {
               <div className="space-y-2">
                 <h3 className="text-2xl font-extrabold text-foreground">Pharmacy Setup Complete!</h3>
                 <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                  Welcome to Medi-SaaS, <strong>{formData.pharmacyName}</strong>! Your free pharmacy account is active and ready to use.
+                  Welcome to AushadhiOS, <strong>{formData.pharmacyName}</strong>! Your free pharmacy account is active and ready to use.
                 </p>
               </div>
 

@@ -35,9 +35,9 @@ router.get("/dashboard/summary", requireAuth, subscriptionCheckMiddleware, requi
 
   const [todayRes, weeklyRes, monthlyRes, totalMedRes, lowStockRes, expiringRes, expiredRes, invValueRes] =
     await Promise.all([
-      db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales, COALESCE(SUM(total_amount)-SUM(discount_amount),0) as profit FROM sales WHERE pharmacy_id = ${pharmacyId} AND sale_date = ${today}`),
-      db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND sale_date >= ${weekAgo}`),
-      db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND sale_date >= ${monthAgo}`),
+      db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales, COALESCE(SUM(total_amount)-SUM(discount_amount),0) as profit FROM sales WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date = ${today}`),
+      db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date >= ${weekAgo}`),
+      db.execute(sql`SELECT COALESCE(SUM(total_amount),0) as sales FROM sales WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date >= ${monthAgo}`),
       db.execute(sql`SELECT COUNT(*) as count FROM medicines WHERE pharmacy_id = ${pharmacyId}`),
       db.execute(sql`SELECT COUNT(*) as count FROM medicines WHERE pharmacy_id = ${pharmacyId} AND quantity <= reorder_level`),
       db.execute(sql`SELECT COUNT(*) as count FROM medicines WHERE pharmacy_id = ${pharmacyId} AND expiry_date >= ${today} AND expiry_date <= ${in30}`),
@@ -68,7 +68,7 @@ router.get("/dashboard/sales-chart", requireAuth, subscriptionCheckMiddleware, r
       COALESCE(SUM(total_amount), 0) as sales,
       COALESCE(SUM(total_amount - discount_amount - vat_amount), 0) as profit
     FROM sales
-    WHERE pharmacy_id = ${pharmacyId} AND sale_date >= (CURRENT_DATE - INTERVAL '30 days')
+    WHERE pharmacy_id = ${pharmacyId} AND status <> 'CANCELLED' AND sale_date >= (CURRENT_DATE - INTERVAL '30 days')
     GROUP BY sale_date
     ORDER BY sale_date ASC
   `);
@@ -92,7 +92,7 @@ router.get("/dashboard/top-medicines", requireAuth, subscriptionCheckMiddleware,
       SUM(si.total) as revenue
     FROM sale_items si
     JOIN sales s ON s.id = si.sale_id
-    WHERE s.pharmacy_id = ${pharmacyId} AND s.sale_date >= (CURRENT_DATE - INTERVAL '30 days')
+    WHERE s.pharmacy_id = ${pharmacyId} AND s.status <> 'CANCELLED' AND s.sale_date >= (CURRENT_DATE - INTERVAL '30 days')
     GROUP BY si.medicine_id, si.medicine_name
     ORDER BY quantity_sold DESC
     LIMIT 10

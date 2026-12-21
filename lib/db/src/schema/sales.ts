@@ -21,6 +21,8 @@ export const salesTable = pgTable(
     totalAmount: numeric("total_amount", { precision: 12, scale: 2 }).notNull(),
     paidAmount: numeric("paid_amount", { precision: 12, scale: 2 }).notNull().default("0"),
     isCredit: boolean("is_credit").notNull().default(false),
+    paymentMethod: text("payment_method").notNull().default("CASH"),
+    status: text("status").notNull().default("COMPLETED"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

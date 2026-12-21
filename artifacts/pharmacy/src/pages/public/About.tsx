@@ -15,7 +15,7 @@ export default function About() {
             Empowering Modern Pharmacies Everywhere
           </h1>
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Medi-SaaS was engineered from the ground up to solve real-world pharmacy challenges: speed at the checkout counter, batch compliance, and multi-staff security.
+            AushadhiOS was engineered from the ground up to solve real-world pharmacy challenges: speed at the checkout counter, batch compliance, and multi-staff security.
           </p>
         </div>
       </section>
