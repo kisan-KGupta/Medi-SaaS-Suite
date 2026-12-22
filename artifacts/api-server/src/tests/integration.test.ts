@@ -238,7 +238,55 @@ async function runIntegrationTests() {
     const crossSale = await api("GET", `/api/sales/${succeededSale.id}`, undefined, tokenB);
     assert.equal(crossSale.status, 404);
 
-    console.log("7. Testing Logout Token Revocation...");
+    console.log("7. Testing 1-Month Free Trial Request & Super Admin Credential Control...");
+    const reqRes = await api("POST", "/api/public/request-pharmacy", {
+      pharmacyName: "Everest Care Pharmacy",
+      ownerName: "Bikash Adhikari",
+      email: "bikash@everest.test",
+      phone: "+977-9800000099",
+      address: "Lalitpur",
+      planId: "professional",
+    });
+    assert.equal(reqRes.status, 201);
+    assert.equal(reqRes.data.request.status, "PENDING");
+
+    // Login as superadmin (seeded in non-prod/test mode)
+    const saLogin = await api("POST", "/api/auth/login", { username: "superadmin", password: process.env.SUPERADMIN_PASSWORD || "admin123" });
+    assert.equal(saLogin.status, 200);
+    const saToken = saLogin.data.token as string;
+
+    const listReqRes = await api("GET", "/api/saas/requests", undefined, saToken);
+    assert.equal(listReqRes.status, 200);
+    assert.ok(listReqRes.data.some((r: any) => r.id === reqRes.data.request.id));
+
+    const approveRes = await api("POST", `/api/saas/requests/${reqRes.data.request.id}/approve`, { trialDays: 30 }, saToken);
+    assert.equal(approveRes.status, 201);
+    assert.ok(approveRes.data.credentials.password);
+    assert.equal(approveRes.data.subscription.status, "TRIAL");
+
+    // Verify new pharmacy can log in with admin-issued credentials
+    const issuedLogin = await api("POST", "/api/auth/login", {
+      username: approveRes.data.credentials.username,
+      password: approveRes.data.credentials.password,
+    });
+    assert.equal(issuedLogin.status, 200);
+
+    // Super Admin resets password
+    const resetCreds = await api(
+      "PATCH",
+      `/api/saas/pharmacies/${approveRes.data.pharmacy.id}/credentials`,
+      { password: "NewCustomPassword99" },
+      saToken
+    );
+    assert.equal(resetCreds.status, 200);
+
+    const relogin = await api("POST", "/api/auth/login", {
+      username: approveRes.data.credentials.username,
+      password: "NewCustomPassword99",
+    });
+    assert.equal(relogin.status, 200);
+
+    console.log("8. Testing Logout Token Revocation...");
     const logoutRes = await api("POST", "/api/auth/logout", {}, tokenA);
     assert.equal(logoutRes.status, 200);
     const meAfterLogout = await api("GET", "/api/auth/me", undefined, tokenA);

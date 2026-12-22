@@ -28,72 +28,59 @@ import {
 } from "lucide-react";
 
 export default function Home() {
-  const [, setLocation] = useLocation();
-  const { login } = useAuth();
   const { toast } = useToast();
-  const [creating, setCreating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [accountForm, setAccountForm] = useState({
     pharmacyName: "",
     adminName: "",
     email: "",
     phone: "",
     address: "",
-    password: "",
+    notes: "",
   });
 
-  const handleQuickCreate = async (e: React.FormEvent) => {
+  const handleRequestSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
       !accountForm.pharmacyName.trim() ||
       !accountForm.adminName.trim() ||
-      !accountForm.email.trim() ||
-      !accountForm.password.trim()
+      !accountForm.email.trim()
     ) {
       toast({
         variant: "destructive",
         title: "Missing required fields",
-        description: "Please fill in pharmacy name, owner name, email, and password.",
+        description: "Please fill in pharmacy name, owner name, and email.",
       });
       return;
     }
-    if (accountForm.password.trim().length < 6) {
-      toast({
-        variant: "destructive",
-        title: "Password too short",
-        description: "Password must be at least 6 characters.",
-      });
-      return;
-    }
-    setCreating(true);
+    setSubmitting(true);
     try {
-      const data = await customFetch<any>("/api/public/register-pharmacy", {
+      await customFetch<any>("/api/public/request-pharmacy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           pharmacyName: accountForm.pharmacyName.trim(),
-          adminName: accountForm.adminName.trim(),
+          ownerName: accountForm.adminName.trim(),
           email: accountForm.email.trim(),
-          password: accountForm.password.trim(),
           phone: accountForm.phone.trim(),
           address: accountForm.address.trim(),
+          notes: accountForm.notes.trim(),
         }),
       });
-      if (data?.token) {
-        login(data.token);
-      }
+      setSubmitted(true);
       toast({
-        title: "Pharmacy Account Created",
-        description: `Welcome to AushadhiOS, ${accountForm.pharmacyName}. Redirecting to your dashboard...`,
+        title: "Request Submitted",
+        description: "We received your 1-month free trial request. Our team will send your login ID & password shortly.",
       });
-      setLocation("/dashboard");
     } catch (err: any) {
       toast({
         variant: "destructive",
-        title: "Registration Failed",
+        title: "Request Failed",
         description: err?.data?.error || err?.message || "Unexpected error",
       });
     } finally {
-      setCreating(false);
+      setSubmitting(false);
     }
   };
 
@@ -504,98 +491,119 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Quick Create Pharmacy Account Section */}
+      {/* Quick Request Pharmacy Account Section */}
       <section id="create-account" className="py-16 lg:py-20 bg-[#F0FDFA]/60">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="rounded-2xl border border-[#E2E8F0] bg-white shadow-lg p-6 sm:p-10">
             <div className="text-center max-w-xl mx-auto mb-8 space-y-2">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#CCFBF1] text-xs font-semibold text-[#0F766E]">
-                <Building2 className="h-3.5 w-3.5" /> 14-Day Free Trial
+                <Building2 className="h-3.5 w-3.5" /> 1-Month Free Trial
               </div>
               <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A]">
-                Create Your Pharmacy Account
+                Request Your Pharmacy Account
               </h2>
               <p className="text-sm text-[#475569]">
-                Provision your dedicated pharmacy workspace in under 2 minutes. No credit card required.
+                Submit your pharmacy details for a 1-month free trial. Our team will verify and issue your Login ID & Password.
               </p>
             </div>
 
-            <form onSubmit={handleQuickCreate} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-semibold text-[#0F172A]">Pharmacy / Store Name *</label>
-                <Input
-                  required
-                  placeholder="e.g. Himalayan Care Pharmacy"
-                  value={accountForm.pharmacyName}
-                  onChange={(e) => setAccountForm((p) => ({ ...p, pharmacyName: e.target.value }))}
-                  className="mt-1 border-[#E2E8F0]"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-[#0F172A]">Owner / Admin Name *</label>
-                <Input
-                  required
-                  placeholder="e.g. Dr. Aarav Sharma"
-                  value={accountForm.adminName}
-                  onChange={(e) => setAccountForm((p) => ({ ...p, adminName: e.target.value }))}
-                  className="mt-1 border-[#E2E8F0]"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-[#0F172A]">Work Email *</label>
-                <Input
-                  required
-                  type="email"
-                  placeholder="owner@pharmacy.com"
-                  value={accountForm.email}
-                  onChange={(e) => setAccountForm((p) => ({ ...p, email: e.target.value }))}
-                  className="mt-1 border-[#E2E8F0]"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-[#0F172A]">Phone Number</label>
-                <Input
-                  placeholder="+977 9800000000"
-                  value={accountForm.phone}
-                  onChange={(e) => setAccountForm((p) => ({ ...p, phone: e.target.value }))}
-                  className="mt-1 border-[#E2E8F0]"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-[#0F172A]">Address</label>
-                <Input
-                  placeholder="City, Nepal"
-                  value={accountForm.address}
-                  onChange={(e) => setAccountForm((p) => ({ ...p, address: e.target.value }))}
-                  className="mt-1 border-[#E2E8F0]"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-[#0F172A]">Password *</label>
-                <Input
-                  required
-                  type="password"
-                  placeholder="At least 6 characters"
-                  value={accountForm.password}
-                  onChange={(e) => setAccountForm((p) => ({ ...p, password: e.target.value }))}
-                  className="mt-1 border-[#E2E8F0]"
-                />
-              </div>
-
-              <div className="sm:col-span-2 pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <span className="text-xs text-[#475569] flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-[#047857]" /> Includes 14-day free trial with full features
-                </span>
+            {submitted ? (
+              <div className="text-center py-6 space-y-4">
+                <div className="w-12 h-12 rounded-full bg-[#ECFDF5] text-[#047857] mx-auto flex items-center justify-center">
+                  <CheckCircle2 className="h-7 w-7" />
+                </div>
+                <h3 className="text-xl font-bold text-[#0F172A]">Trial Request Received!</h3>
+                <p className="text-sm text-[#475569] max-w-md mx-auto">
+                  Thank you, <strong>{accountForm.adminName}</strong>. Our administrator will verify <strong>{accountForm.pharmacyName}</strong> and send your Login ID &amp; Password to <strong>{accountForm.email}</strong>.
+                </p>
                 <Button
-                  type="submit"
-                  size="lg"
-                  disabled={creating}
-                  className="w-full sm:w-auto px-8 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold gap-2"
+                  variant="outline"
+                  onClick={() => {
+                    setSubmitted(false);
+                    setAccountForm({ pharmacyName: "", adminName: "", email: "", phone: "", address: "", notes: "" });
+                  }}
+                  className="rounded-lg border-[#E2E8F0]"
                 >
-                  {creating ? "Creating Account..." : "Create Pharmacy Account"} <ArrowRight className="h-4 w-4" />
+                  Submit Another Request
                 </Button>
               </div>
-            </form>
+            ) : (
+              <form onSubmit={handleRequestSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-[#0F172A]">Pharmacy / Store Name *</label>
+                  <Input
+                    required
+                    placeholder="e.g. Himalayan Care Pharmacy"
+                    value={accountForm.pharmacyName}
+                    onChange={(e) => setAccountForm((p) => ({ ...p, pharmacyName: e.target.value }))}
+                    className="mt-1 border-[#E2E8F0]"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#0F172A]">Owner / Admin Name *</label>
+                  <Input
+                    required
+                    placeholder="e.g. Dr. Aarav Sharma"
+                    value={accountForm.adminName}
+                    onChange={(e) => setAccountForm((p) => ({ ...p, adminName: e.target.value }))}
+                    className="mt-1 border-[#E2E8F0]"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#0F172A]">Work Email *</label>
+                  <Input
+                    required
+                    type="email"
+                    placeholder="owner@pharmacy.com"
+                    value={accountForm.email}
+                    onChange={(e) => setAccountForm((p) => ({ ...p, email: e.target.value }))}
+                    className="mt-1 border-[#E2E8F0]"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#0F172A]">Phone Number *</label>
+                  <Input
+                    required
+                    placeholder="+977 9800000000"
+                    value={accountForm.phone}
+                    onChange={(e) => setAccountForm((p) => ({ ...p, phone: e.target.value }))}
+                    className="mt-1 border-[#E2E8F0]"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#0F172A]">Address</label>
+                  <Input
+                    placeholder="City, Nepal"
+                    value={accountForm.address}
+                    onChange={(e) => setAccountForm((p) => ({ ...p, address: e.target.value }))}
+                    className="mt-1 border-[#E2E8F0]"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-[#0F172A]">Notes (Optional)</label>
+                  <Input
+                    placeholder="Number of counters or special requirements"
+                    value={accountForm.notes}
+                    onChange={(e) => setAccountForm((p) => ({ ...p, notes: e.target.value }))}
+                    className="mt-1 border-[#E2E8F0]"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <span className="text-xs text-[#475569] flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-[#047857]" /> Includes 1-month (30-day) free trial with full features
+                  </span>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    disabled={submitting}
+                    className="w-full sm:w-auto px-8 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white font-semibold gap-2"
+                  >
+                    {submitting ? "Submitting Request..." : "Request 1-Month Free Trial"} <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       </section>

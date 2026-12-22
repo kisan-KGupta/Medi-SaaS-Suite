@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq, sql, desc } from "drizzle-orm";
+import { randomBytes } from "crypto";
+import { eq, sql, desc, and } from "drizzle-orm";
 import {
   db,
   pharmaciesTable,
@@ -9,12 +10,29 @@ import {
   rolesTable,
   permissionsTable,
   rolePermissionsTable,
-  auditLogsTable
+  auditLogsTable,
+  pharmacyRequestsTable
 } from "@workspace/db";
 import { requireAuth, hashPassword } from "./auth";
 import { requirePermission } from "../middlewares/rbac";
 import { subscriptionCheckMiddleware } from "../middlewares/subscription";
 import { recordAuditLog } from "../lib/audit";
+import { provisionPharmacyTenant, TRIAL_DAYS } from "./onboarding";
+
+function generateReadablePassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  const bytes = randomBytes(10);
+  let out = "AoS@";
+  for (let i = 0; i < 8; i++) {
+    out += chars[bytes[i] % chars.length];
+  }
+  return out;
+}
+
+function calcDaysRemaining(endDate: Date | null): number | null {
+  if (!endDate) return null;
+  return Math.ceil((endDate.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+}
 
 const router: IRouter = Router();
 
@@ -175,7 +193,11 @@ router.get("/saas/pharmacies", requireAuth, requireSuperAdmin, async (_req, res)
         logo: p.logo,
         status: p.status,
         planName,
+        subscriptionId: sub?.id ?? null,
         subscriptionStatus: sub?.status ?? "TRIAL",
+        subscriptionEndDate: sub?.endDate ? sub.endDate.toISOString() : null,
+        daysRemaining: calcDaysRemaining(sub?.endDate ?? null),
+        adminUserId: adminUser?.id ?? null,
         adminEmail: adminUser?.username ?? p.email,
         createdAt: p.createdAt.toISOString(),
       };
@@ -387,6 +409,8 @@ router.get("/saas/subscriptions", requireAuth, requireSuperAdmin, async (_req, r
         priceMonthly: pl?.priceMonthly ?? "0.00",
         status: s.status,
         startDate: s.startDate.toISOString(),
+        endDate: s.endDate ? s.endDate.toISOString() : null,
+        daysRemaining: calcDaysRemaining(s.endDate ?? null),
       };
     })
   );
@@ -445,6 +469,213 @@ router.patch("/saas/subscriptions/:id", requireAuth, requireSuperAdmin, async (r
   });
 
   res.json(updated);
+});
+
+// PATCH /api/saas/pharmacies/:id/credentials - Super Admin sets or resets a pharmacy admin's ID & Password
+router.patch("/saas/pharmacies/:id/credentials", requireAuth, requireSuperAdmin, async (req: any, res): Promise<void> => {
+  const pharmacyId = parsePositiveInt(req.params.id);
+  if (!pharmacyId) { res.status(400).json({ error: "Invalid pharmacy ID" }); return; }
+
+  const { username, password, autoGenerate } = req.body ?? {};
+  const [adminUser] = await db
+    .select()
+    .from(usersTable)
+    .where(and(eq(usersTable.pharmacyId, pharmacyId), eq(usersTable.role, "admin")));
+
+  if (!adminUser) {
+    res.status(404).json({ error: "Pharmacy admin user not found" });
+    return;
+  }
+
+  const updates: Record<string, any> = {};
+  let plainPassword: string | null = null;
+
+  if (username !== undefined && String(username).trim()) {
+    const normalized = String(username).trim().toLowerCase();
+    if (normalized !== adminUser.username) {
+      const [conflict] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.username, normalized));
+      if (conflict) {
+        res.status(409).json({ error: "This username/email is already taken" });
+        return;
+      }
+      updates.username = normalized;
+    }
+  }
+
+  if (autoGenerate) {
+    plainPassword = generateReadablePassword();
+    updates.passwordHash = hashPassword(plainPassword);
+  } else if (password !== undefined && String(password).trim()) {
+    const trimmedPw = String(password).trim();
+    if (trimmedPw.length < 6 || trimmedPw.length > 128) {
+      res.status(400).json({ error: "Password must be between 6 and 128 characters" });
+      return;
+    }
+    plainPassword = trimmedPw;
+    updates.passwordHash = hashPassword(trimmedPw);
+  }
+
+  if (Object.keys(updates).length === 0) {
+    res.status(400).json({ error: "Provide a new username, password, or autoGenerate=true" });
+    return;
+  }
+
+  const [updatedUser] = await db
+    .update(usersTable)
+    .set(updates)
+    .where(eq(usersTable.id, adminUser.id))
+    .returning();
+
+  await recordAuditLog({
+    pharmacyId,
+    userId: req.user.id,
+    action: "ADMIN_RESET_CREDENTIALS",
+    entityType: "user",
+    entityId: updatedUser.id,
+    details: { username: updatedUser.username, passwordReset: Boolean(plainPassword) },
+    ipAddress: req.ip || null,
+  });
+
+  res.json({
+    success: true,
+    username: updatedUser.username,
+    password: plainPassword,
+  });
+});
+
+// GET /api/saas/requests - List pharmacy trial account requests
+router.get("/saas/requests", requireAuth, requireSuperAdmin, async (_req, res): Promise<void> => {
+  const rows = await db
+    .select()
+    .from(pharmacyRequestsTable)
+    .orderBy(desc(pharmacyRequestsTable.createdAt));
+
+  res.json(
+    rows.map((r: any) => ({
+      id: r.id,
+      pharmacyName: r.pharmacyName,
+      ownerName: r.ownerName,
+      email: r.email,
+      phone: r.phone,
+      address: r.address,
+      planId: r.planId,
+      notes: r.notes,
+      status: r.status,
+      pharmacyId: r.pharmacyId,
+      generatedUsername: r.generatedUsername,
+      createdAt: r.createdAt.toISOString(),
+      reviewedAt: r.reviewedAt ? r.reviewedAt.toISOString() : null,
+    }))
+  );
+});
+
+// POST /api/saas/requests/:id/approve - Approve request, generate ID/password, and start 1-month free trial
+router.post("/saas/requests/:id/approve", requireAuth, requireSuperAdmin, async (req: any, res): Promise<void> => {
+  const reqId = parsePositiveInt(req.params.id);
+  if (!reqId) { res.status(400).json({ error: "Invalid request ID" }); return; }
+
+  const [requestRow] = await db
+    .select()
+    .from(pharmacyRequestsTable)
+    .where(eq(pharmacyRequestsTable.id, reqId));
+
+  if (!requestRow) {
+    res.status(404).json({ error: "Request not found" });
+    return;
+  }
+  if (requestRow.status === "APPROVED") {
+    res.status(400).json({ error: "Request has already been approved" });
+    return;
+  }
+
+  const username = req.body?.username
+    ? String(req.body.username).trim().toLowerCase()
+    : requestRow.email.trim().toLowerCase();
+  const password = req.body?.password && String(req.body.password).trim().length >= 6
+    ? String(req.body.password).trim()
+    : generateReadablePassword();
+  const trialDays = Number(req.body?.trialDays) > 0 ? Number(req.body.trialDays) : TRIAL_DAYS;
+
+  try {
+    const provisioned = await provisionPharmacyTenant({
+      pharmacyName: requestRow.pharmacyName,
+      adminName: requestRow.ownerName,
+      username,
+      password,
+      email: requestRow.email,
+      address: requestRow.address,
+      phone: requestRow.phone,
+      planId: requestRow.planId,
+      trialDays,
+    });
+
+    await db
+      .update(pharmacyRequestsTable)
+      .set({
+        status: "APPROVED",
+        pharmacyId: provisioned.pharmacy.id,
+        generatedUsername: provisioned.adminUser.username,
+        reviewedAt: new Date(),
+      })
+      .where(eq(pharmacyRequestsTable.id, reqId));
+
+    await recordAuditLog({
+      pharmacyId: provisioned.pharmacy.id,
+      userId: req.user.id,
+      action: "PHARMACY_REQUEST_APPROVED",
+      entityType: "pharmacy_request",
+      entityId: reqId,
+      details: { username: provisioned.adminUser.username, trialDays },
+      ipAddress: req.ip || null,
+    });
+
+    res.status(201).json({
+      success: true,
+      pharmacy: { id: provisioned.pharmacy.id, name: provisioned.pharmacy.name },
+      credentials: {
+        username: provisioned.adminUser.username,
+        password,
+      },
+      subscription: {
+        id: provisioned.subscription.id,
+        status: provisioned.subscription.status,
+        endDate: provisioned.subscription.endDate?.toISOString() ?? null,
+      },
+    });
+  } catch (err: any) {
+    if (typeof err?.message === "string" && err.message.startsWith("CONFLICT:")) {
+      res.status(409).json({ error: err.message.slice("CONFLICT:".length) });
+      return;
+    }
+    throw err;
+  }
+});
+
+// POST /api/saas/requests/:id/reject - Reject a pharmacy request
+router.post("/saas/requests/:id/reject", requireAuth, requireSuperAdmin, async (req: any, res): Promise<void> => {
+  const reqId = parsePositiveInt(req.params.id);
+  if (!reqId) { res.status(400).json({ error: "Invalid request ID" }); return; }
+
+  const [updated] = await db
+    .update(pharmacyRequestsTable)
+    .set({ status: "REJECTED", reviewedAt: new Date() })
+    .where(eq(pharmacyRequestsTable.id, reqId))
+    .returning();
+
+  if (!updated) {
+    res.status(404).json({ error: "Request not found" });
+    return;
+  }
+
+  await recordAuditLog({
+    userId: req.user.id,
+    action: "PHARMACY_REQUEST_REJECTED",
+    entityType: "pharmacy_request",
+    entityId: reqId,
+    ipAddress: req.ip || null,
+  });
+
+  res.json({ success: true, status: updated.status });
 });
 
 // GET /api/audit-logs - Tenant-scoped for pharmacy admins, platform-wide for superadmin

@@ -30,5 +30,22 @@ export const passwordResetTokensTable = pgTable("password_reset_tokens", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const pharmacyRequestsTable = pgTable("pharmacy_requests", {
+  id: serial("id").primaryKey(),
+  pharmacyName: text("pharmacy_name").notNull(),
+  ownerName: text("owner_name").notNull(),
+  email: text("email").notNull(),
+  phone: text("phone"),
+  address: text("address"),
+  planId: text("plan_id").notNull().default("professional"),
+  notes: text("notes"),
+  status: text("status").notNull().default("PENDING"), // PENDING | APPROVED | REJECTED
+  pharmacyId: integer("pharmacy_id").references(() => pharmaciesTable.id, { onDelete: "set null" }),
+  generatedUsername: text("generated_username"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+});
+
 export type AuditLog = typeof auditLogsTable.$inferSelect;
 export type PasswordResetToken = typeof passwordResetTokensTable.$inferSelect;
+export type PharmacyRequest = typeof pharmacyRequestsTable.$inferSelect;

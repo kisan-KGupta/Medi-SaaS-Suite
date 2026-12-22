@@ -112,7 +112,7 @@ export default function Features() {
         <div className="max-w-4xl mx-auto px-4 space-y-6">
           <h2 className="text-3xl font-extrabold">Transform Your Pharmacy Operations Today</h2>
           <p className="text-primary-foreground/85 max-w-xl mx-auto">
-            Experience the speed and efficiency of AushadhiOS with a 14-day free trial.
+            Experience the speed and efficiency of AushadhiOS with a 1-month free trial.
           </p>
           <Link href="/register">
             <Button size="lg" variant="secondary" className="h-12 px-8 font-bold gap-2">
