@@ -2,7 +2,7 @@
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/aushadhios}"
-MAX_BACKUP_MB="${MAX_BACKUP_MB:-2048}" # Hard 2 GB cap for backups
+MAX_BACKUP_MB="${MAX_BACKUP_MB:-5120}" # Hard 5 GB cap for backups
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$BACKUP_DIR"
 
