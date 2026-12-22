@@ -1,6 +1,8 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
+import fs from "fs";
+import path from "path";
 import { sql } from "drizzle-orm";
 import router from "./routes";
 import { logger } from "./lib/logger";
@@ -109,6 +111,15 @@ app.use("/api", async (_req, _res, next) => {
   await dbReady;
   next();
 }, router);
+
+// Serve built SPA in production Docker container when ./public/index.html is present
+const publicDir = path.resolve(process.cwd(), "public");
+if (process.env.NODE_ENV === "production" && fs.existsSync(path.join(publicDir, "index.html"))) {
+  app.use(express.static(publicDir, { maxAge: "7d" }));
+  app.get(/^\/(?!api\/).*/, (_req, res) => {
+    res.sendFile(path.join(publicDir, "index.html"));
+  });
+}
 
 // Global Error Handler - Return JSON instead of HTML on error (e.g. 413, 500)
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
