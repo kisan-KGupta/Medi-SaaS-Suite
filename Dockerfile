@@ -20,6 +20,7 @@ COPY . .
 RUN pnpm run typecheck:libs
 RUN pnpm --filter @workspace/api-server run build
 RUN pnpm --filter @workspace/pharmacy run build
+RUN mkdir -p /app/runtime_deps/node_modules/@electric-sql && cp -rL /app/lib/db/node_modules/@electric-sql/pglite /app/runtime_deps/node_modules/@electric-sql/pglite
 
 # ─── Stage 2: Production runtime ─────────────────────────────────────────────
 FROM node:22-alpine AS runner
@@ -32,6 +33,7 @@ RUN addgroup -S pharmora && adduser -S pharmora -G pharmora
 
 COPY --from=builder /app/artifacts/api-server/dist ./dist
 COPY --from=builder /app/artifacts/pharmacy/dist ./public
+COPY --from=builder /app/runtime_deps/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 
 USER pharmora
