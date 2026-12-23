@@ -160,17 +160,19 @@ export default function Login() {
             </form>
           </Form>
 
-          <div className="rounded-xl border bg-card p-4 text-xs text-muted-foreground space-y-2">
-            <div className="font-semibold text-foreground/60 uppercase tracking-wider text-[10px]">Demo credentials</div>
-            <div className="flex items-center justify-between">
-              <span>Admin</span>
-              <span className="font-mono bg-muted px-2 py-0.5 rounded text-foreground">admin / admin123</span>
+          {import.meta.env.DEV && (
+            <div className="rounded-xl border bg-card p-4 text-xs text-muted-foreground space-y-2">
+              <div className="font-semibold text-foreground/60 uppercase tracking-wider text-[10px]">Demo credentials</div>
+              <div className="flex items-center justify-between">
+                <span>Admin</span>
+                <span className="font-mono bg-muted px-2 py-0.5 rounded text-foreground">admin / admin123</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Cashier</span>
+                <span className="font-mono bg-muted px-2 py-0.5 rounded text-foreground">cashier / cashier123</span>
+              </div>
             </div>
-            <div className="flex items-center justify-between">
-              <span>Cashier</span>
-              <span className="font-mono bg-muted px-2 py-0.5 rounded text-foreground">cashier / cashier123</span>
-            </div>
-          </div>
+          )}
 
           <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
