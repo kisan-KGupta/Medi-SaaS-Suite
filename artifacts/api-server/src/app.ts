@@ -78,14 +78,19 @@ app.use(
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ limit: "5mb", extended: true }));
 
+const publicDir = path.resolve(process.cwd(), "public");
+const hasStaticSpa = process.env.NODE_ENV === "production" && fs.existsSync(path.join(publicDir, "index.html"));
+
 // ─── Health check endpoints (for Docker / Nginx / monitoring) ────────────────
-app.get("/", (_req, res) => {
-  res.json({
-    status: "ok",
-    service: "AushadhiOS SaaS ERP API",
-    timestamp: new Date().toISOString()
+if (!hasStaticSpa) {
+  app.get("/", (_req, res) => {
+    res.json({
+      status: "ok",
+      service: "AushadhiOS SaaS ERP API",
+      timestamp: new Date().toISOString()
+    });
   });
-});
+}
 
 app.get("/api/health", async (_req, res) => {
   try {
@@ -113,8 +118,7 @@ app.use("/api", async (_req, _res, next) => {
 }, router);
 
 // Serve built SPA in production Docker container when ./public/index.html is present
-const publicDir = path.resolve(process.cwd(), "public");
-if (process.env.NODE_ENV === "production" && fs.existsSync(path.join(publicDir, "index.html"))) {
+if (hasStaticSpa) {
   app.use(express.static(publicDir, { maxAge: "7d" }));
   app.get(/^\/(?!api\/).*/, (_req, res) => {
     res.sendFile(path.join(publicDir, "index.html"));
